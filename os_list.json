@@ -1,0 +1,16 @@
+{
+  "os_list": [
+    {
+      "name": "Raspberry Pi DevOPS OS",
+      "description": "Custom Trixie image with cloud-init support and factory reset capability",
+      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.0.1/2026-10-06-raspios-trixie-arm64-lite.restore.img.xz",
+      "icon": "https://raspberrypi.org",
+      "release_date": "2026-11-22",
+      "extract_size": 5639241728,
+      "image_download_size": 576018688,
+      "image_download_sha256": "478304cbb54217048e8037369b41553fda9c2bdff8d84d0830a7008d1b3923cc",
+      "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+      "init_format": "cloudinit-rpi"
+    }
+  ]
+}
