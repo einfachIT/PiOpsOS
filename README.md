@@ -1,6 +1,6 @@
 # PiOpsOS
 
-> **An always-resettable Raspberry Pi OS — enabling immutable, Infrastructure-as-Code (IaC) workflows without ever re-flashing an SD card.**
+> An always-resettable Raspberry Pi OS — enabling immutable, Infrastructure-as-Code (IaC) workflows without ever re-flashing an SD card.
 
 ---
 
@@ -49,30 +49,30 @@ PiOpsOS uses a **4-partition layout** on the storage device (SD card, USB, or NV
 ### Boot flow
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│ 1. Raspberry Pi powers on                                       │
-│                                                                  │
-│ 2. /boot/firmware/autoboot.txt is read → determines p1 or p2    │
-│    → contents are mounted as /boot/firmware                      │
-│                                                                  │
-│ 3. kernel cmdline (cmdline.txt) is parsed:                       │
-│    • boot_a (p1): root=/dev/…p3 rootfstype=ext4 ro              │
-│      → base rootfs mounted READ-ONLY                             │
-│    • boot_b (p2): same root, PLUS overlayroot=…dev=p4           │
-│      → base rootfs + overlayroot mounts p4 as writable overlay   │
-│                                                                  │
-│ 4. System boots normally with all changes in the overlay (p4)    │
-│                                                                  │
-│ 5. To reset: run sudo /boot/boot_to_root                        │
-│    → wipes p4, sets autoboot to p1, reboots                     │
-│    → Pi is back to its pristine customized state                 │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│ 1. Raspberry Pi powers on                                                       │
+│                                                                                 │
+│ 2. /boot/firmware/autoboot.txt is read → determines p1 or p2                    │
+│    → contents are mounted as /boot/firmware                                     │
+│                                                                                 │
+│ 3. kernel cmdline (cmdline.txt) is parsed:                                      │
+│    • boot_a (p1): root=/dev/…p3 rootfstype=ext4 ro                              │
+│      → base rootfs mounted READ-ONLY                                            │
+│    • boot_b (p2): same root, PLUS overlayroot=…dev=p4                           │
+│      → base rootfs + overlayroot mounts p4 as writable overlay                  │
+│                                                                                 │
+│ 4. System boots normally with all changes in the overlay (p4)                   │
+│                                                                                 │
+│ 5. To reset: run sudo /boot/boot_to_root                                        │
+│    → wipes p4, sets autoboot to p1, reboots                                     │
+│    → Pi is back to its pristine customized state                                │
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Key mechanisms
 
 - **overlayroot**: A Debian package that overlays the root filesystem with a writable layer (from p4). The base rootfs (p3) is always mounted read-only. All changes — packages, config files, logs — go into the overlay.
-- **autoboot.txt**: Controls which boot partition (A or B) gets mounted. Toggling this lets you switch between boot environments.
+- **autoboot.txt**: Controls which boot partition (A or B) gets mounted. Written directly into `[all]` section with `boot_partition=1` or `boot_partition=2`. The toggle is permanent — once switched, it stays until manually toggled back.
 - **A/B boot with sync**: Both boot partitions carry identical kernels and firmware. When switching between them, `boot_to_recovery` ensures files are synced so nothing is ever out of date.
 
 ---
@@ -147,8 +147,7 @@ sudo sync
 
 On the Pi's first boot, `cloud-init` reads `/boot/firmware/vendor-data` and:
 1. Installs `overlayroot`
-2. Copies initramfs files to the boot_b partition
-3. Runs the custom.toml first-boot setup (user creation, locale, etc.)
+2. Copies initramfs files to the boot_b partition (`/boot/b`)
 
 ### Factory reset
 
@@ -158,8 +157,8 @@ sudo /boot/boot_to_root
 ```
 
 This:
-1. Wipes partition p4 (overlay)
-2. Resets autoboot to partition A
+1. Wipes partition p4 (overlay) — `wipefs` + `mkfs.ext4`
+2. Resets autoboot to partition A (`boot_partition=1`)
 3. Reboots — Pi returns to its fully customized baseline
 
 ### Toggle boot partition
@@ -169,7 +168,13 @@ This:
 sudo /boot/boot_to_recovery
 ```
 
-Useful for rolling back to a known-good boot environment.
+This:
+1. Reads `boot_partition` from `/boot/firmware/autoboot.txt`
+2. Copies current boot files to the other partition (`/boot/b`) via `rsync` (excludes `cmdline.txt`, `autoboot.txt`, `custom.toml`)
+3. Writes the new partition number directly into `[all]` section of `autoboot.txt`
+4. Reboots after 10 seconds
+
+**Important**: The partition toggle is permanent. There is no `tryboot`-style fail-safe. If the newly booted partition fails, you must toggle back manually.
 
 ### Trigger reset on next boot (headless)
 
@@ -179,11 +184,7 @@ sudo touch /boot/firmware/restore
 sudo reboot
 ```
 
-The `restore_root` systemd service detects the trigger, performs a clean restore (including boot firmware sync between A and B), and reboots automatically.
-
-### GPIO-triggered reset
-
-A Python script (`check_restore_gpio.py`) monitors a GPIO pin for a hardware reset button.
+The `restore_root` systemd service detects the trigger, performs a clean restore (syncs boot firmware between A and B, wipes overlay, resets cmdline to partition 3 read-only), and reboots automatically.
 
 ---
 
@@ -228,11 +229,9 @@ sudo /boot/boot_to_root
 | File | Description |
 |------|-------------|
 | `create_epicPiOS` | Main image builder — downloads OS images, creates 4-partition layout, configures boot, overlayroot, and cloud-init |
-| `boot_to_recovery` | Toggle between boot partitions A and B with automatic sync |
+| `boot_to_recovery` | Toggle between boot partitions A and B with automatic sync via `rsync` |
 | `boot_to_root` | Factory reset: wipe overlay, reset boot to A, reboot |
 | `restore_root` | Headless restore: triggered by `/boot/firmware/restore` file; syncs boot firmware, wipes overlay, reboots |
-| `check_restore_gpio.py` | GPIO pin monitor for hardware reset button |
-| `custom.toml` | Raspberry Pi first-boot configuration (user, locale, timezone) |
 | `epic-server-answers` | Non-interactive answers for server image build |
 | `epic-desktop-answers` | Non-interactive answers for desktop image build |
 
