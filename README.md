@@ -29,4 +29,28 @@ To only switch between booting to recovery partition and normal root partition u
 
 resulting image is then stored in ./tmp
 
+## Releasing
+To trigger an automated build with **both** Server and Desktop variants, create a release:
+
+1. Create and push a git tag:
+   ```bash
+   git tag v7.0.2
+   git push origin v7.0.2
+   ```
+
+2. Create a GitHub Release from that tag (via GitHub UI or CLI):
+   ```bash
+   gh release create v7.0.2 --generate-notes
+   ```
+
+This triggers the CI pipeline which:
+- Builds **Server** and **Desktop** images on the `peter-pan` runner
+- Publishes both as **Release Assets**
+- Automatically updates **`os_list.json`** and pushes it to `main`
+
+The Pi Imager picks up the new versions from:
+`https://raw.githubusercontent.com/einfachIT/PiOpsOS/main/os_list.json`
+
+For manual builds (single variant, downloadable artifact), use the **Actions** tab → **Build PiOpsOS** → **Run workflow**.
+
 # Runner check commit
