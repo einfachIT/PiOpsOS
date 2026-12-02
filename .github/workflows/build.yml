@@ -1,99 +1,219 @@
 name: Build PiOpsOS
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       variant:
-        description: 'Which variant to build (all, server, desktop)'
+        description: 'Which variant to build (server, desktop, all)'
         required: true
-        default: 'all'
+        default: 'server'
         type: choice
         options:
-          - all
           - server
           - desktop
+          - all
+
+  release:
+    types: [published]
+
+permissions:
+  contents: write  # needed for publishing releases and updating os_list.json
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  server:
+  build-server:
     name: Build Server
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.variant == 'all' || github.event.inputs.variant == 'server') || github.event_name != 'workflow_dispatch'
     runs-on: [self-hosted, linux, arm64]
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+        (github.event.inputs.variant == 'server' || github.event.inputs.variant == 'all')) ||
+      (github.event_name == 'release')
+    outputs:
+      version: ${{ steps.set-name.outputs.version }}
+      sha256: ${{ steps.sha.outputs.sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Clean stale artifacts
+        run: rm -rf tmp/ && mkdir -p tmp/
 
       - name: Prepare build environment
         run: |
           sudo apt-get update
           sudo apt-get install -y zip curl jq kpartx xz-utils
-          echo "=== Runner Check ==="
-          uname -a
-          echo ""
-          echo "Disk space:"
-          df -h /
-          echo ""
-          echo "CPU:"
-          lscpu | grep -E "Model name|Architecture"
+
+      - name: Determine image name
+        id: set-name
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            VERSION="${{ github.event.release.tag_name }}"
+          else
+            VERSION="${{ github.ref_name }}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build Server image
         run: |
           set -e
-          echo "=== Building Server variant ==="
+          VERSION="${{ steps.set-name.outputs.version }}"
           ./epic-server-answers | sudo ./create_epicPiOS
-          echo ""
-          echo "=== Build artifacts ==="
-          ls -lh tmp/*.restore.img
-          cp tmp/*.restore.img epicServer-${{ github.ref_name }}.img
+          cp tmp/*.restore.img epicServer-${VERSION}.img
 
-      - name: Upload Server artifact
+      - name: Compress image
+        run: |
+          xz -T0 epicServer-${{ steps.set-name.outputs.version }}.img
+
+      - name: Generate SHA256
+        id: sha
+        run: |
+          SHA=$(sha256sum epicServer-${{ steps.set-name.outputs.version }}.img.xz | awk '{print $1}')
+          echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact (manual download)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: epicServer-${{ github.ref_name }}
-          path: epicServer-${{ github.ref_name }}.img
-          retention-days: 30
+          name: epicServer-${{ steps.set-name.outputs.version }}
+          path: epicServer-${{ steps.set-name.outputs.version }}.img.xz
+          retention-days: 7
 
-  desktop:
+      - name: Publish as Release Asset
+        if: github.event_name == 'release'
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ github.event.release.upload_url }}
+          asset_path: ./epicServer-${{ steps.set-name.outputs.version }}.img.xz
+          asset_name: epicServer-${{ steps.set-name.outputs.version }}.img.xz
+          asset_content_type: application/x-xz
+
+  build-desktop:
     name: Build Desktop
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.variant == 'all' || github.event.inputs.variant == 'desktop') || github.event_name != 'workflow_dispatch'
     runs-on: [self-hosted, linux, arm64]
-    needs: server
+    needs: build-server
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+        (github.event.inputs.variant == 'desktop' || github.event.inputs.variant == 'all')) ||
+      (github.event_name == 'release')
+    outputs:
+      sha256: ${{ steps.sha.outputs.sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Clean stale artifacts
+        run: rm -rf tmp/ && mkdir -p tmp/
 
       - name: Prepare build environment
         run: |
           sudo apt-get update
           sudo apt-get install -y zip curl jq kpartx xz-utils
-          echo "=== Runner Check ==="
-          uname -a
-          echo ""
-          echo "Disk space:"
-          df -h /
-          echo ""
-          echo "CPU:"
-          lscpu | grep -E "Model name|Architecture"
+
+      - name: Determine image name
+        id: set-name
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            VERSION="${{ github.event.release.tag_name }}"
+          else
+            VERSION="${{ github.ref_name }}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build Desktop image
         run: |
           set -e
-          echo "=== Building Desktop variant ==="
+          VERSION="${{ steps.set-name.outputs.version }}"
           ./epic-desktop-answers | sudo ./create_epicPiOS
-          echo ""
-          echo "=== Build artifacts ==="
-          ls -lh tmp/*.restore.img
-          cp tmp/*.restore.img epicDesktop-${{ github.ref_name }}.img
+          cp tmp/*.restore.img epicDesktop-${VERSION}.img
 
-      - name: Upload Desktop artifact
+      - name: Compress image
+        run: |
+          xz -T0 epicDesktop-${{ steps.set-name.outputs.version }}.img
+
+      - name: Generate SHA256
+        id: sha
+        run: |
+          SHA=$(sha256sum epicDesktop-${{ steps.set-name.outputs.version }}.img.xz | awk '{print $1}')
+          echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact (manual download)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: epicDesktop-${{ github.ref_name }}
-          path: epicDesktop-${{ github.ref_name }}.img
-          retention-days: 30
+          name: epicDesktop-${{ steps.set-name.outputs.version }}
+          path: epicDesktop-${{ steps.set-name.outputs.version }}.img.xz
+          retention-days: 7
+
+      - name: Publish as Release Asset
+        if: github.event_name == 'release'
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ github.event.release.upload_url }}
+          asset_path: ./epicDesktop-${{ steps.set-name.outputs.version }}.img.xz
+          asset_name: epicDesktop-${{ steps.set-name.outputs.version }}.img.xz
+          asset_content_type: application/x-xz
+
+  update-os-list:
+    name: Update os_list.json
+    runs-on: [self-hosted, linux, arm64]
+    needs: [build-server, build-desktop]
+    if: github.event_name == 'release'
+    env:
+      SERVER_SHA: ${{ needs.build-server.outputs.sha256 }}
+      DESKTOP_SHA: ${{ needs.build-desktop.outputs.sha256 }}
+      VERSION: ${{ needs.build-server.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update os_list.json
+        run: |
+          jq --arg tag "$VERSION" \
+             --arg date "$(date +%Y-%m-%d)" \
+             --arg server_sha "$SERVER_SHA" \
+             --arg desktop_sha "$DESKTOP_SHA" \
+             '.os_list = [
+               {
+                 "name": "PiOpsOS Server",
+                 "description": "Lightweight Trixie image for server deployments",
+                 "url": "https://github.com/einfachIT/PiOpsOS/releases/download/\($tag)/epicServer-\($tag).img.xz",
+                 "icon": "https://raspberrypi.org",
+                 "release_date": "\($date)",
+                 "extract_size": 5639241728,
+                 "image_download_size": 576018688,
+                 "image_download_sha256": "\($server_sha)",
+                 "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+                 "variant": "server",
+                 "init_format": "cloudinit-rpi"
+               },
+               {
+                 "name": "PiOpsOS Desktop",
+                 "description": "Desktop Trixie image with graphical interface",
+                 "url": "https://github.com/einfachIT/PiOpsOS/releases/download/\($tag)/epicDesktop-\($tag).img.xz",
+                 "icon": "https://raspberrypi.org",
+                 "release_date": "\($date)",
+                 "extract_size": 5639241728,
+                 "image_download_size": 576018688,
+                 "image_download_sha256": "\($desktop_sha)",
+                 "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+                 "variant": "desktop",
+                 "init_format": "cloudinit-rpi"
+               }
+             ]' os_list.json > os_list_tmp.json && mv os_list_tmp.json os_list.json
+
+      - name: Commit and push os_list.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add os_list.json
+          git commit -m "chore: update os_list.json for $VERSION"
+          git push origin main
