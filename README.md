@@ -42,7 +42,7 @@ PiOpsOS uses a **4-partition layout** on the storage device (SD card, USB, or NV
 | Partition | Label  | Size   | Filesystem | Purpose                                              |
 |-----------|--------|--------|------------|------------------------------------------------------|
 | p1        | `boot_a`   | 512 MB | FAT32      | Boot partition A (kernel, firmware, boot config)     |
-| p2        | `boot_b`   | 512 MB | FAT32      | Boot partition B (mirror of A, used for rollback)    |
+| p2        | `boot_b`   | 512 MB | FAT32      | Boot partition B (mirror of A, used for recovery)    |
 | p3        | `rootfs`   | 4 GB   | ext4       | Base root filesystem — your customized OS image      |
 | p4        | `overlay`  | free   | ext4       | Writable overlay — all changes land here, wiped on reset |
 
@@ -63,8 +63,8 @@ PiOpsOS uses a **4-partition layout** on the storage device (SD card, USB, or NV
 │                                                                                 │
 │ 4. System boots normally with all changes in the overlay (p4)                   │
 │                                                                                 │
-│ 5. To reset: run sudo /boot/boot_to_root                                        │
-│    → wipes p4, sets autoboot to p1, reboots                                     │
+│ 5. To reset: run sudo /boot/boot_to_recovery                                    │
+│    → resets tryboot flag, wipes p4, reboots into boot_a                         │
 │    → Pi is back to its pristine customized state                                │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -72,8 +72,8 @@ PiOpsOS uses a **4-partition layout** on the storage device (SD card, USB, or NV
 ### Key mechanisms
 
 - **overlayroot**: A Debian package that overlays the root filesystem with a writable layer (from p4). The base rootfs (p3) is always mounted read-only. All changes — packages, config files, logs — go into the overlay.
-- **autoboot.txt**: Controls which boot partition (A or B) gets mounted. Written directly into `[all]` section with `boot_partition=1` or `boot_partition=2`. The toggle is permanent — once switched, it stays until manually toggled back.
-- **A/B boot with sync**: Both boot partitions carry identical kernels and firmware. When switching between them, `boot_to_recovery` ensures files are synced so nothing is ever out of date.
+- **autoboot.txt with tryboot**: Controls which boot partition (A or B) gets mounted. The script `reset-overlay.sh` writes `tryboot_a_b=1` with a `[tryboot]` conditional section — if boot B succeeds, the next boot uses B normally; if boot B fails, the Pi auto-rolls back to A. This is the hardware-managed Raspberry Pi `tryboot` mechanism.
+- **A/B boot with sync**: Both boot partitions carry identical kernels and firmware. When resetting, boot files are synced so nothing is ever out of date.
 
 ---
 
@@ -106,9 +106,8 @@ cd PiOpsOS
 #    If recovery == main OS, just pass the same file twice
 sudo ./create_epicPiOS "path/to/recovery-image.xz" "path/to/main-image.xz"
 
-# 4. Answer the prompts (or pass URLs directly)
-# The script downloads, extracts, creates the 4-partition layout,
-# configures boot files, overlayroot, and writes the final image.
+# 4. The script downloads, extracts, creates the 4-partition layout,
+#    configures boot files, overlayroot, and writes the final image.
 
 # 5. The image file is produced in ./tmp/<os-base-name>.restore.img
 ```
@@ -146,61 +145,40 @@ sudo sync
 ### First boot
 
 On the Pi's first boot, `cloud-init` reads `/boot/firmware/vendor-data` and:
-1. Installs `overlayroot`
+1. Installs `overlayroot` and `cloud-guest-utils`
 2. Copies initramfs files to the boot_b partition (`/boot/b`)
+3. Expands the overlay partition (p4) to fill the remaining drive
+4. Writes `reset-overlay.sh` to boot_a
+5. Configures `autoboot.txt` with tryboot: `tryboot_a_b=1` with `[tryboot]` fallback to partition A
+6. Reboots into boot_b with overlayroot active
 
 ### Factory reset
 
 ```bash
-# Wipe overlay and restore to pristine state (5-second countdown)
-sudo /boot/boot_to_root
-```
-
-This:
-1. Wipes partition p4 (overlay) — `wipefs` + `mkfs.ext4`
-2. Resets autoboot to partition A (`boot_partition=1`)
-3. Reboots — Pi returns to its fully customized baseline
-
-### Toggle boot partition
-
-```bash
-# Switch between boot A and boot B (10-second countdown)
+# Wipe overlay and restore to pristine state (reboots into boot_a)
 sudo /boot/boot_to_recovery
 ```
 
 This:
-1. Reads `boot_partition` from `/boot/firmware/autoboot.txt`
-2. Copies current boot files to the other partition (`/boot/b`) via `rsync` (excludes `cmdline.txt`, `autoboot.txt`, `custom.toml`)
-3. Writes the new partition number directly into `[all]` section of `autoboot.txt`
-4. Reboots after 10 seconds
+1. Calls `reboot "0 tryboot"` to disable tryboot and force a clean reboot
+2. The `reset-overlay.sh` script (executed on boot via `systemd.run=` in cmdline.txt) then:
+   - Wipes partition p4 (overlay) with `mkfs.ext4`
+   - Sets `boot_partition=1` in `autoboot.txt`
+   - Reboots — Pi returns to its fully customized baseline on partition A
 
-**Important**: The partition toggle is permanent. There is no `tryboot`-style fail-safe. If the newly booted partition fails, you must toggle back manually.
+### Important Notes
 
-### Trigger reset on next boot (headless)
+#### Kernel upgrades
 
-```bash
-# Create a trigger file — restore_root will run on next boot
-sudo touch /boot/firmware/restore
-sudo reboot
-```
-
-The `restore_root` systemd service detects the trigger, performs a clean restore (syncs boot firmware between A and B, wipes overlay, resets cmdline to partition 3 read-only), and reboots automatically.
-
----
-
-## ⚠️ Important Notes
-
-### Kernel upgrades
-
-**Upgrading the kernel (`raspberrypi-kernel`) may break the reset capability.** The kernel package is held by default:
+Upgrading the kernel (`raspberrypi-kernel`) may break the reset capability. The kernel package is held by default:
 
 ```bash
 apt-mark hold raspberrypi-kernel
 ```
 
-If you need a newer kernel, you must update the image using `create_epicPiOS` with the new kernel .deb files included.
+If you need a newer kernel, you must update the image using `create_epicPiOS` with the new kernel `.deb` files included.
 
-### Partition sizes
+#### Partition sizes
 
 The default layout creates a ~12 GB image:
 - **boot_a**: 512 MB — plenty for kernels and firmware
@@ -208,7 +186,7 @@ The default layout creates a ~12 GB image:
 - **rootfs**: 4 GB — base OS + customizations (always read-write in this layout)
 - **overlay**: everything remaining — where all changes accumulate
 
-### Idempotent testing loop
+#### Idempotent testing loop
 
 ```bash
 # Test your playbook
@@ -218,7 +196,7 @@ ansible-playbook site.yml --inventory ./inventory
 apt install neofetch
 
 # Reset to pristine state
-sudo /boot/boot_to_root
+sudo /boot/boot_to_recovery
 # Wait for reboot, then test again
 ```
 
@@ -229,11 +207,10 @@ sudo /boot/boot_to_root
 | File | Description |
 |------|-------------|
 | `create_epicPiOS` | Main image builder — downloads OS images, creates 4-partition layout, configures boot, overlayroot, and cloud-init |
-| `boot_to_recovery` | Toggle between boot partitions A and B with automatic sync via `rsync` |
-| `boot_to_root` | Factory reset: wipe overlay, reset boot to A, reboot |
-| `restore_root` | Headless restore: triggered by `/boot/firmware/restore` file; syncs boot firmware, wipes overlay, reboots |
+| `boot_to_recovery` | Factory reset: calls `reboot "0 tryboot"` to disable tryboot and trigger a clean reboot (reset-overlay.sh handles the actual wipe) |
 | `epic-server-answers` | Non-interactive answers for server image build |
-| `epic-desktop-answers` | Non-interactive answers for desktop image build |
+| `os_list.json` | List of supported OS images |
+| `create_epicPiOS.overlayfs.bak` | Backup of previous image builder version |
 
 ---
 
@@ -241,7 +218,6 @@ sudo /boot/boot_to_root
 
 - **PiOps** — The broader infrastructure framework that uses PiOpsOS as its base image
 - **[Epic Ansible Collection](https://github.com/einfachIT/ansible-collection-epic)** — Roles and playbooks for provisioning PiOpsOS nodes
-- **[MagPi Recovery Partition](https://magpi.raspberrypi.com/articles/raspberry-pi-recovery-partition)** — Original inspiration
 - **[overlayroot](https://wiki.ubuntu.com/overlayroot)** — Debian tool for read-only root with writable overlay
 
 ---
