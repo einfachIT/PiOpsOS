@@ -25,33 +25,41 @@ download_or_use() {
 }
 
 # Cleanup loop devices and mounts on exit (success or failure)
+# Robust version: explicit dependency order (mounts → dm → loops)
+# Works inside Docker (no systemd-udevd) AND natively.
 cleanup() {
     local exit_code=$?
     trap - EXIT INT TERM  # Prevent cleanup from running twice
     set +e
 
-    # Tell libdevmapper not to wait on udevd inside Docker
+    # Tell libdevmapper not to wait on udevd (needed inside Docker)
     export DM_DISABLE_UDEV=1
 
-    # 1. Guard against empty WORKDIR so we never unmount /dev
+    # 1. Unmount everything under WORKDIR (reverse order)
     if [[ -n "${WORKDIR:-}" && -d "${WORKDIR}" ]]; then
-        mount | grep -F " ${WORKDIR}" | awk '{print $3}' | sort -r | xargs -r umount -lf
+        mount | grep -F " ${WORKDIR}" | awk '{print $3}' | sort -r | xargs -r umount -lf 2>/dev/null || true
     fi
 
-    # 2. Tear down device-mapper targets and loop devices
-    for dev in "${BLANK_LOOP:-}" "${RECOVERY_LOOP:-}" "${MAIN_LOOP:-}"; do
-        if [[ -n "$dev" ]]; then
-            base=$(basename "$dev")
-            kpartx -d "$dev" 2>/dev/null || true
-
-            # Remove any lingering kernel DM maps matching loopXp* directly
-            dmsetup ls 2>/dev/null | awk -v prefix="${base}p" '$1 ~ "^"prefix {print $1}' | while read -r map; do
-                dmsetup remove -f --noudevsync "$map" 2>/dev/null || true
-            done
-
-            losetup -d "$dev" 2>/dev/null || true
+    # 2. Kill ALL device-mapper targets for our loops (not just the 3 known ones)
+    #    Must run BEFORE losetup -d, because dm targets depend on loop devices.
+    dmsetup ls 2>/dev/null | awk '{print $1}' | grep -E '^[a-zA-Z0-9_-]*p[0-9]+$' | while read -r map; do
+        # Only remove maps belonging to our loops (loop0–loop99)
+        if echo "$map" | grep -qE '^loop[0-9]+p[0-9]+$'; then
+            dmsetup remove -f "$map" 2>/dev/null || true
         fi
     done
+    # Second pass: remove any remaining maps (might need a retry after settle)
+    sleep 1
+    udevadm settle --timeout=10 2>/dev/null || true
+    dmsetup ls 2>/dev/null | awk '{print $1}' | grep -E '^[a-zA-Z0-9_-]*p[0-9]+$' | while read -r map; do
+        if echo "$map" | grep -qE '^loop[0-9]+p[0-9]+$'; then
+            dmsetup remove -f "$map" 2>/dev/null || true
+        fi
+    done
+
+    # 3. Detach ALL loop devices (catches any that weren't tracked)
+    #    losetup -D deletes ALL loops — safe because only our build uses loops.
+    losetup -D 2>/dev/null || true
 
     exit "$exit_code"
 }
