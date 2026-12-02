@@ -35,11 +35,22 @@ jobs:
       version: ${{ steps.set-name.outputs.version }}
       sha256: ${{ steps.sha.outputs.sha256 }}
     steps:
+      - name: Clean stale artifacts and kpartx mounts
+        run: |
+          echo "### Cleaning stale artifacts and unmounting kpartx loops ###"
+          # Unmount any stale kpartx mounts
+          sudo umount /home/epic/actions-runner/_work/PiOpsOS/PiOpsOS/tmp/mnt/* 2>/dev/null || true
+          # Remove kpartx mappings
+          sudo kpartx -v -d tmp/*.img 2>/dev/null || true
+          # Force remove old images and mount points
+          sudo rm -rf tmp/
+          sudo mkdir -p tmp/
+          echo "### Cleanup complete ###"
+
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Clean stale artifacts
-        run: rm -rf tmp/ && mkdir -p tmp/
+        with:
+          clean: false  # skip git clean; tmp/ cleanup done above with sudo
 
       - name: Prepare build environment
         run: |
@@ -103,11 +114,22 @@ jobs:
     outputs:
       sha256: ${{ steps.sha.outputs.sha256 }}
     steps:
+      - name: Clean stale artifacts and kpartx mounts
+        run: |
+          echo "### Cleaning stale artifacts and unmounting kpartx loops ###"
+          # Unmount any stale kpartx mounts
+          sudo umount /home/epic/actions-runner/_work/PiOpsOS/PiOpsOS/tmp/mnt/* 2>/dev/null || true
+          # Remove kpartx mappings
+          sudo kpartx -v -d tmp/*.img 2>/dev/null || true
+          # Force remove old images and mount points
+          sudo rm -rf tmp/
+          sudo mkdir -p tmp/
+          echo "### Cleanup complete ###"
+
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Clean stale artifacts
-        run: rm -rf tmp/ && mkdir -p tmp/
+        with:
+          clean: false  # skip git clean; tmp/ cleanup done above with sudo
 
       - name: Prepare build environment
         run: |
