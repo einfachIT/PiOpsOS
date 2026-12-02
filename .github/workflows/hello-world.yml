@@ -1,0 +1,21 @@
+name: Hello World Test - Pi Runner
+
+on:
+  workflow_dispatch:
+
+jobs:
+  hello:
+    name: Hello from Pi
+    runs-on: [self-hosted, linux, ARM64]
+    
+    steps:
+      - name: Print info
+        run: |
+          echo "===== Hello from PiOpsOS Runner ====="
+          hostname
+          uname -a
+          free -h
+          df -h /
+          echo "Cores: $(nproc)"
+          echo "Uptime: $(uptime)"
+          echo "===== Done ====="
