@@ -65,6 +65,29 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# ==================== CLEANUP STALE ARTIFACTS ====================
+# Remove leftover kpartx mounts, loop devices, and old images from failed/incomplete builds.
+# Runs with sudo so it can remove files created by previous builds.
+echo "=== Cleaning stale artifacts and kpartx mounts ==="
+# Unmount any stale mounts under tmp/
+sudo umount "${WORKDIR}/mnt/*" 2>/dev/null || true
+# Remove kpartx device mappings
+sudo kpartx -v -d "${WORKDIR}"/*.img 2>/dev/null || true
+# Kill orphaned device-mapper targets
+export DM_DISABLE_UDEV=1
+dmsetup ls 2>/dev/null | awk '{print $1}' | grep -E '^[a-zA-Z0-9_-]*p[0-9]+$' | while read -r map; do
+    if echo "$map" | grep -qE '^loop[0-9]+p[0-9]+$'; then
+        dmsetup remove -f "$map" 2>/dev/null || true
+    fi
+done
+# Remove old images and mount points (root-only)
+sudo rm -rf "${WORKDIR}/mnt" "${WORKDIR}"/*.img "${WORKDIR}"/*.img.xz
+# Detach all loop devices
+losetup -D 2>/dev/null || true
+# Recreate clean workdir
+sudo mkdir -p "${WORKDIR}"
+echo "=== Cleanup complete ==="
+
 # ==================== INSTALL SOFTWARE ====================
 export DEBIAN_FRONTEND=noninteractive
 apt update
