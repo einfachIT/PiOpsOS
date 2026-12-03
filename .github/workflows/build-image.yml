@@ -3,6 +3,7 @@ name: Build PiOpsOS Image
 on:
   push:
     branches: ['*']
+    branches-ignore: [main]
   release:
     types: [published]
   workflow_dispatch:
