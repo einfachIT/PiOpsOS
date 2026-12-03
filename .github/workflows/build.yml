@@ -40,7 +40,7 @@ jobs:
             ubuntu:focal \
             /bin/bash -c 'cd epicPiOS; ./epic-server-answers | ./create_epicPiOS'
 
-      - name: Prepare artifact
+      - name: Prepare artifact (compress with xz)
         id: artifact
         run: |
           IMG=$(ls -t tmp/*.restore.img | head -1)
@@ -48,12 +48,27 @@ jobs:
             echo "No build artifact found in tmp/"
             exit 1
           fi
-          ARTIFACT_NAME="epicPiOS-server-${{ steps.version.outputs.version }}.img"
-          cp "$IMG" "$ARTIFACT_NAME"
-          echo "name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(sha256sum "$ARTIFACT_NAME" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "file_size=$(stat -c%s "$ARTIFACT_NAME")" >> "$GITHUB_OUTPUT"
-          echo "Built: $IMG → $ARTIFACT_NAME"
+
+          # Get raw image stats before compression
+          RAW_SIZE=$(stat -c%s "$IMG")
+          RAW_SHA256=$(sha256sum "$IMG" | awk '{print $1}')
+
+          # Compress with xz
+          XZ_NAME="epicPiOS-server-${{ steps.version.outputs.version }}.img.xz"
+          xz -k -6 "$IMG" -o "$XZ_NAME"
+
+          # Get compressed stats
+          COMP_SIZE=$(stat -c%s "$XZ_NAME")
+          COMP_SHA256=$(sha256sum "$XZ_NAME" | awk '{print $1}')
+
+          echo "name=$XZ_NAME" >> "$GITHUB_OUTPUT"
+          echo "raw_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
+          echo "raw_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
+          echo "comp_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
+          echo "comp_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Built: $IMG → $XZ_NAME"
+          echo "Raw: ${RAW_SIZE} bytes ($RAW_SHA256)"
+          echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -75,8 +90,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           ARTIFACT: ${{ steps.artifact.outputs.name }}
-          SHA256: ${{ steps.artifact.outputs.sha256 }}
-          FILE_SIZE: ${{ steps.artifact.outputs.file_size }}
+          RAW_SIZE: ${{ steps.artifact.outputs.raw_size }}
+          RAW_SHA256: ${{ steps.artifact.outputs.raw_sha256 }}
+          COMP_SIZE: ${{ steps.artifact.outputs.comp_size }}
+          COMP_SHA256: ${{ steps.artifact.outputs.comp_sha256 }}
           TAG: ${{ github.event.release.tag_name }}
           REPO: ${{ github.repository }}
           PUBLISHED_AT: ${{ github.event.release.published_at }}
@@ -87,8 +104,10 @@ jobs:
 
           version = os.environ["VERSION"]
           artifact = os.environ["ARTIFACT"]
-          sha256 = os.environ["SHA256"]
-          file_size = os.environ["FILE_SIZE"]
+          raw_size = int(os.environ["RAW_SIZE"])
+          raw_sha256 = os.environ["RAW_SHA256"]
+          comp_size = int(os.environ["COMP_SIZE"])
+          comp_sha256 = os.environ["COMP_SHA256"]
           tag = os.environ["TAG"]
           repo = os.environ["REPO"]
           published_at = os.environ["PUBLISHED_AT"]
@@ -101,15 +120,18 @@ jobs:
           entry = data["os_list"][0]
           entry["url"] = url
           entry["release_date"] = published_at
-          entry["extract_size"] = int(file_size)
-          entry["image_download_size"] = int(file_size)
-          entry["image_download_sha256"] = sha256
+          entry["extract_size"] = raw_size
+          entry["image_download_size"] = comp_size
+          entry["image_download_sha256"] = comp_sha256
 
           with open("os_list.json", "w") as f:
               json.dump(data, f, indent=2)
               f.write("\n")
 
           print(f"Updated os_list.json for {version} ({tag})")
+          print(f"  extract_size:   {raw_size} bytes (raw)")
+          print(f"  download_size:  {comp_size} bytes (xz compressed)")
+          print(f"  download_sha256: {comp_sha256}")
           PYEOF
 
           # On release checkout we're on a tag — switch to main, update, push back
