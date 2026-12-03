@@ -305,6 +305,7 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" \
             "os_list.json"
       - name: Deploy to GitHub Pages
+        if: github.event_name == 'release'
         run: |
           # Copy os_list.json to docs/ for GitHub Pages serving
           cp os_list.json docs/os_list.json
