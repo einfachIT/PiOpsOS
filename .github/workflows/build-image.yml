@@ -313,6 +313,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          # Fetch and checkout main (for GitHub Pages which serves from main/docs/)
+          git fetch origin main
+          git checkout main
+
           # Stage changes
           git add docs/os_list.json docs/_headers
 
@@ -322,4 +326,8 @@ jobs:
             git push origin main
             echo "✅ Deployed to GitHub Pages"
           } || echo "⏭️  No changes to deploy"
+
+          # Checkout original branch
+          git checkout -
+          echo "Returned to original branch"
 
