@@ -215,6 +215,9 @@ jobs:
       BUILD_DESKTOP_COMP_SIZE: ${{ needs.build-desktop.outputs.comp_size }}
       BUILD_DESKTOP_COMP_SHA256: ${{ needs.build-desktop.outputs.comp_sha256 }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Generate os-list.json
         run: |
           python3 << 'PYEOF'
