@@ -5,95 +5,40 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      variant:
-        description: 'Which variant to build (all, server, desktop)'
-        required: true
-        default: 'all'
-        type: choice
-        options:
-          - all
-          - server
-          - desktop
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
-  server:
+  build-server:
     name: Build Server
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.variant == 'all' || github.event.inputs.variant == 'server') || github.event_name != 'workflow_dispatch'
-    runs-on: [self-hosted, linux, arm64]
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare build environment
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zip curl jq kpartx xz-utils
-          echo "=== Runner Check ==="
-          uname -a
-          echo ""
-          echo "Disk space:"
-          df -h /
-          echo ""
-          echo "CPU:"
-          lscpu | grep -E "Model name|Architecture"
-
       - name: Build Server image
         run: |
-          set -e
-          echo "=== Building Server variant ==="
-          ./epic-server-answers | sudo ./create_epicPiOS
-          echo ""
-          echo "=== Build artifacts ==="
-          ls -lh tmp/*.restore.img
-          cp tmp/*.restore.img epicServer-${{ github.ref_name }}.img
+          docker run -t \
+            -v /dev:/dev \
+            -v "${{ github.workspace }}:/epicPiOS" \
+            --privileged \
+            ubuntu:focal \
+            /bin/bash -c 'cd epicPiOS; ./epic-server-answers | ./create_epicPiOS'
+
+      - name: Rename artifact
+        run: |
+          IMG=$(ls -t tmp/*.restore.img | head -1)
+          if [ -z "$IMG" ]; then
+            echo "No build artifact found in tmp/"
+            exit 1
+          fi
+          ARTIFACT_NAME="epicPiOS-server-${{ github.run_number }}.img"
+          cp "$IMG" "$ARTIFACT_NAME"
+          echo "ARTIFACT_NAME=$ARTIFACT_NAME" >> "$GITHUB_ENV"
+          echo "Built: $IMG → $ARTIFACT_NAME"
+          ls -lh "$ARTIFACT_NAME"
 
       - name: Upload Server artifact
         uses: actions/upload-artifact@v4
         with:
-          name: epicServer-${{ github.ref_name }}
-          path: epicServer-${{ github.ref_name }}.img
-          retention-days: 30
-
-  desktop:
-    name: Build Desktop
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.variant == 'all' || github.event.inputs.variant == 'desktop') || github.event_name != 'workflow_dispatch'
-    runs-on: [self-hosted, linux, arm64]
-    needs: server
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare build environment
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zip curl jq kpartx xz-utils
-          echo "=== Runner Check ==="
-          uname -a
-          echo ""
-          echo "Disk space:"
-          df -h /
-          echo ""
-          echo "CPU:"
-          lscpu | grep -E "Model name|Architecture"
-
-      - name: Build Desktop image
-        run: |
-          set -e
-          echo "=== Building Desktop variant ==="
-          ./epic-desktop-answers | sudo ./create_epicPiOS
-          echo ""
-          echo "=== Build artifacts ==="
-          ls -lh tmp/*.restore.img
-          cp tmp/*.restore.img epicDesktop-${{ github.ref_name }}.img
-
-      - name: Upload Desktop artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: epicDesktop-${{ github.ref_name }}
-          path: epicDesktop-${{ github.ref_name }}.img
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.ARTIFACT_NAME }}
           retention-days: 30
