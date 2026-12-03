@@ -100,32 +100,67 @@ else
 fi
 
 # ==================== FIXED PARTITION SIZES ====================
-echo "Using fixed partition sizes..."
+echo "Using dynamic partition sizes..."
 
-# Fixed sizes: P1, P2, P3 are big enough
+# Fixed sizes (unchanged):
 P1_SIZE=1048576    # Boot A: 512 MB
 P2_SIZE=1048576    # Boot B: 512 MB
-P3_SIZE=8388608    # Rootfs: 4 GB (big enough for Pi OS + customizations)
 P4_SIZE=524288     # Overlay: 256 MB (auto-expanded by growpart on first boot)
 
+# P3_SIZE wird dynamisch in Schritt 2 berechnet
+P3_SIZE=0          # Placeholder, wird gemessen
+P3_OVERHEAD_MB=200 # Puffer für Logs, Swap etc.
 
-echo "Partition sizes:"
-echo "  Boot A:   ${P1_SIZE} sectors ($((P1_SIZE * 512 / 1048576)) MB)"
-echo "  Boot B:   ${P2_SIZE} sectors ($((P2_SIZE * 512 / 1048576)) MB)"
-echo "  Rootfs:   ${P3_SIZE} sectors ($((P3_SIZE * 512 / 1048576)) MB)"
-echo "  Overlay:  ${P4_SIZE} sectors ($((P4_SIZE * 512 / 1048576)) MB)"
+echo "  Boot A:   ${P1_SIZE} sectors ($((P1_SIZE * 512 / 1048576)) MB) [fix]"
+echo "  Boot B:   ${P2_SIZE} sectors ($((P2_SIZE * 512 / 1048576)) MB) [fix]"
+echo "  Overlay:  ${P4_SIZE} sectors ($((P4_SIZE * 512 / 1048576)) MB) [fix]"
 
-# ==================== CREATE IMAGE ====================
+# ==========================================
+# SCHRITT 1: Source Image p2 Grösse messen
+# ==========================================
+echo ""
+echo "=== Step 1: Measuring source rootfs size ==="
+
+# Temporary loop device NUR für p2-Messung
+losetup -v -f "${WORKDIR}/${MAIN_OS_BASE}.img"
+MAIN_LOOP=$(losetup -j "${WORKDIR}/${MAIN_OS_BASE}.img" | grep -o '[0-9]*' | head -1)
+kpartx -v -a "/dev/loop${MAIN_LOOP}"
+sleep 1
+partprobe "/dev/loop${MAIN_LOOP}" 2>/dev/null || true
+sleep 1
+
+# p2 Grösse messen (Root-Partition aus Main OS Image)
+ROOTFS_SOURCE="/dev/mapper/loop${MAIN_LOOP}p2"
+ROOTFS_SIZE_BYTES=$(blockdev --getsize64 "$ROOTFS_SOURCE")
+ROOTFS_SIZE_SECTORS=$((ROOTFS_SIZE_BYTES / 512))
+echo "  Source rootfs (p2): $((ROOTFS_SIZE_BYTES / 1048576)) MB ($ROOTFS_SIZE_BYTES bytes)"
+
+# P3 berechnen = p2 + Overhead
+ROOTFS_OVERHEAD_SECTORS=$((P3_OVERHEAD_MB * 1048576 / 512))
+P3_SIZE=$((ROOTFS_SIZE_SECTORS + ROOTFS_OVERHEAD_SECTORS))
+P3_SIZE_MB=$((P3_SIZE * 512 / 1048576))
+echo "  Rootfs (P3): ${P3_SIZE_MB} MB (Source: $((ROOTFS_SIZE_BYTES / 1048576)) MB + ${P3_OVERHEAD_MB} MB Overhead)"
+echo "  Rootfs sectors: $P3_SIZE"
+
+# Cleanup: Loop Device entfernen
+kpartx -v -d "/dev/loop${MAIN_LOOP}"
+losetup -d "/dev/loop${MAIN_LOOP}"
+sleep 1
+
+# ==========================================
+# SCHRITT 2: Image mit berechneter Grösse erstellen
+# ==========================================
 TOTAL_SECTORS=$((2048 + P1_SIZE + P2_SIZE + P3_SIZE + P4_SIZE))
 IMAGE_MB=$(( (TOTAL_SECTORS * 512 / 1048576) + 1 ))
+echo ""
+echo "=== Step 2: Creating image ($IMAGE_MB MB) ==="
 echo "Creating image..."
 dd if=/dev/zero of="${WORKDIR}/${MAIN_OS_BASE}.restore.img" bs=1M count="$IMAGE_MB" status=progress
-
 
 UUID_BASE_ROOT=$(uuidgen)
 PARTUUID=$(tr -dc 'a-f0-9' < /dev/urandom 2>/dev/null | head -c8)
 
-# Partition layout (4 partitions, MBR compatible)
+# Partition layout (4 partitions, MBR compatible) — jetzt mit dynamischem P3
 sfdisk "${WORKDIR}/${MAIN_OS_BASE}.restore.img" <<EOF
 label: dos
 label-id: 0x${PARTUUID}
@@ -135,6 +170,12 @@ unit: sectors
 3 : start=$((2048 + P1_SIZE + P2_SIZE)), size=${P3_SIZE}, type=83
 4 : start=$((2048 + P1_SIZE + P2_SIZE + P3_SIZE)), size=${P4_SIZE}, type=83
 EOF
+
+echo "  Partition sizes:"
+echo "    Boot A:   ${P1_SIZE} sectors ($((P1_SIZE * 512 / 1048576)) MB)"
+echo "    Boot B:   ${P2_SIZE} sectors ($((P2_SIZE * 512 / 1048576)) MB)"
+echo "    Rootfs:   ${P3_SIZE} sectors ($((P3_SIZE * 512 / 1048576)) MB) [dynamisch]"
+echo "    Overlay:  ${P4_SIZE} sectors ($((P4_SIZE * 512 / 1048576)) MB)"
 
 # ==================== SETUP LOOP DEVICES ====================
 echo "Setting up loop devices..."
