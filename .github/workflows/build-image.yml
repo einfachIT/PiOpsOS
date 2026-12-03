@@ -293,3 +293,11 @@ jobs:
           name: os_list.json
           path: os_list.json
           retention-days: 30
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            "os_list.json"
