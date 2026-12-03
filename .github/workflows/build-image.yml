@@ -113,7 +113,7 @@ jobs:
     if: >-
       (github.event_name == 'release') ||
       (github.event_name == 'workflow_dispatch') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      (github.event_name == 'push' && github.ref != 'refs/heads/main')
     outputs:
       version: ${{ steps.version.outputs.version }}
       artifact_name: ${{ steps.artifact.outputs.name }}
@@ -191,21 +191,20 @@ jobs:
             "${{ steps.artifact.outputs.name }}"
 
 # ============================================================
-# Job 3: Update os-list.json (only on successful release)
+# Job 3: Generate os-list.json as artifact
 # ============================================================
-  update-os-list:
-    name: Update os-list.json
+  build-os-list:
+    name: Generate os-list.json
     runs-on: ubuntu-latest
     needs: [build-server, build-desktop]
     if: >-
       always() &&
-      github.event_name == 'release' &&
-      needs.build-server.result == 'success' &&
-      needs.build-desktop.result == 'success'
+      needs.build-server.result == 'success'
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
       GITHUB_EVENT_RELEASE_PUBLISHED_AT: ${{ github.event.release.published_at }}
-      # Pass build outputs as env vars to the Python script
+      # Build outputs passed as env vars
       BUILD_SERVER_ARTIFACT: ${{ needs.build-server.outputs.artifact_name }}
       BUILD_SERVER_RAW_SIZE: ${{ needs.build-server.outputs.raw_size }}
       BUILD_SERVER_RAW_SHA256: ${{ needs.build-server.outputs.raw_sha256 }}
@@ -217,27 +216,11 @@ jobs:
       BUILD_DESKTOP_COMP_SIZE: ${{ needs.build-desktop.outputs.comp_size }}
       BUILD_DESKTOP_COMP_SHA256: ${{ needs.build-desktop.outputs.comp_sha256 }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download server artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build-server.outputs.artifact_name }}
-          path: artifacts/server
-
-      - name: Download desktop artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build-desktop.outputs.artifact_name }}
-          path: artifacts/desktop
-
-      - name: Update os-list.json
+      - name: Generate os-list.json
         run: |
           python3 << 'PYEOF'
           import json, os
 
-          # Build metadata from environment variables set by job outputs
           server_artifact = os.environ.get("BUILD_SERVER_ARTIFACT", "")
           desktop_artifact = os.environ.get("BUILD_DESKTOP_ARTIFACT", "")
           server_raw_size = int(os.environ.get("BUILD_SERVER_RAW_SIZE", "0") or "0")
@@ -248,86 +231,66 @@ jobs:
           desktop_comp_sha256 = os.environ.get("BUILD_DESKTOP_COMP_SHA256", "")
           published_at = os.environ.get("GITHUB_EVENT_RELEASE_PUBLISHED_AT", "")
 
-          # Auto-populated GitHub env vars
           repo = os.environ["GITHUB_REPOSITORY"]
           tag = os.environ["GITHUB_REF_NAME"]
+          event = os.environ["GITHUB_EVENT_NAME"]
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
 
-          # Read existing os-list.json
-          with open("os_list.json", "r") as f:
-              data = json.load(f)
+          # Determine URL base based on event type
+          if event == "release":
+              url_base = f"https://github.com/{repo}/releases/download/{tag}"
+          else:
+              # For push/builds: link to actions run page for manual download
+              url_base = f"https://github.com/{repo}/actions/runs/{run_id}"
 
-          def find_or_create_entry(os_list, flavor):
-              """Find existing entry for this flavor, or append a new one."""
-              for entry in os_list:
-                  if entry.get("flavor") == flavor:
-                      return entry
-              new_entry = {
+          os_list = []
+
+          if server_artifact:
+              entry = {
                   "name": "Raspberry Pi DevOPS OS",
                   "description": "Custom Trixie image with cloud-init support and factory reset capability",
-                  "flavor": flavor,
+                  "flavor": "server",
                   "icon": "https://raspberrypi.org",
                   "release_date": published_at,
-                  "extract_size": 0,
-                  "image_download_size": 0,
-                  "image_download_sha256": "",
+                  "extract_size": server_raw_size,
+                  "image_download_size": server_comp_size,
+                  "image_download_sha256": server_comp_sha256,
+                  "url": f"{url_base}/{server_artifact}" if event == "release" else url_base,
                   "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
                   "init_format": "cloudinit-rpi"
               }
-              os_list.append(new_entry)
-              return new_entry
+              os_list.append(entry)
+              print(f"Added server: {server_artifact}")
 
-          # Ensure os_list is a list
-          if "os_list" not in data:
-              data["os_list"] = []
-
-          os_list = data["os_list"]
-
-          updated = []
-
-          # Update server entry (if artifact exists — build didn't fail/skip)
-          if server_artifact:
-              server_url = f"https://github.com/{repo}/releases/download/{tag}/{server_artifact}"
-              server_entry = find_or_create_entry(os_list, "server")
-              server_entry["url"] = server_url
-              server_entry["release_date"] = published_at
-              server_entry["extract_size"] = server_raw_size
-              server_entry["image_download_size"] = server_comp_size
-              server_entry["image_download_sha256"] = server_comp_sha256
-              updated.append(f"server: {server_artifact}")
-
-          # Update desktop entry (if artifact exists — build didn't fail/skip)
           if desktop_artifact:
-              desktop_url = f"https://github.com/{repo}/releases/download/{tag}/{desktop_artifact}"
-              desktop_entry = find_or_create_entry(os_list, "desktop")
-              desktop_entry["url"] = desktop_url
-              desktop_entry["release_date"] = published_at
-              desktop_entry["extract_size"] = desktop_raw_size
-              desktop_entry["image_download_size"] = desktop_comp_size
-              desktop_entry["image_download_sha256"] = desktop_comp_sha256
-              updated.append(f"desktop: {desktop_artifact}")
+              entry = {
+                  "name": "Raspberry Pi DevOPS OS",
+                  "description": "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
+                  "flavor": "desktop",
+                  "icon": "https://raspberrypi.org",
+                  "release_date": published_at,
+                  "extract_size": desktop_raw_size,
+                  "image_download_size": desktop_comp_size,
+                  "image_download_sha256": desktop_comp_sha256,
+                  "url": f"{url_base}/{desktop_artifact}" if event == "release" else url_base,
+                  "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+                  "init_format": "cloudinit-rpi"
+              }
+              os_list.append(entry)
+              print(f"Added desktop: {desktop_artifact}")
 
           with open("os_list.json", "w") as f:
-              json.dump(data, f, indent=2)
+              json.dump({"os_list": os_list}, f, indent=2)
               f.write("\n")
 
-          if updated:
-              print(f"Updated os-list.json for {tag}:")
-              for item in updated:
-                  print(f"  {item}")
-          else:
-              print("No artifacts to update — both builds may have failed or been skipped")
+          print(f"Generated os_list.json with {len(os_list)} entries")
+          if event != "release":
+              print("NOTE: This is a build artifact — use release versions for Pi Imager")
           PYEOF
 
-      - name: Configure Git
-        run: |
-          git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Push os-list.json to main
-        run: |
-          git checkout main
-          git pull --ff-only
-          git add os_list.json
-          git commit -m "chore(os-list): update for ${{ github.event.release.tag_name }}" || echo "No changes to commit"
-          git push origin main
+      - name: Upload os-list.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: os_list.json
+          path: os_list.json
+          retention-days: 30

@@ -1,32 +1,84 @@
 # PiOpsOS
 
-An always resettable Operationg System based on respios. Idea from [MagPi](https://magpi.raspberrypi.com/articles/raspberry-pi-recovery-partition) code manly copied from PJ Evans [github repo]https://github.com/mrpjevans/raspbian_restore).
+An always-resettable Operating System based on Raspberry Pi OS (Trixie). Inspired by [MagPi](https://magpi.raspberrypi.com/articles/raspberry-pi-recovery-partition), code mainly copied from PJ Evans [GitHub repo](https://github.com/mrpjevans/raspbian_restore).
 
-## Purpose
-This OS is the foundation of PiOps (applying enterprise level DevOps principles to the raspberry pi). This means in the first place to be able to setup raspberry Pis follwoing IAC (Infrastructure as Code) principles. This is very unconvenient if you always need to reimage your SD-Card, as soon as you want to retest your IAC Scripts. Exaclty here is, where PiOpsOS joins the game.
-With PiOpsOS you can:
-1. Start a clean OS
-2. Configure your PI automatically with your scripts (e.g. ansible)
-3. Test the result (e.g. with testinfra)
-5. Reset our Operationg system and start over again (if you want with other scripts to test another project on the same Raspberry Pi.
-Everything only via ssh without the need to physically access your Raspberry Pi.
+## TL;DR — Quick Start with Raspberry Pi Imager
+
+**1. Open Raspberry Pi Imager** on your PC/Mac.
+
+**2. Choose OS → Use custom** (or "Other specific OS" → "Custom").
+
+**3. Paste this URL:**
+```
+https://github.com/einfachIT/PiOpsOS/releases/latest/download/os_list.json
+```
+This is a **permanent link** that always points to the latest PiOpsOS release. It will be available for use on your Raspberry Pi devices via the Pi Imager.
+
+**4. Select your PiOpsOS flavor:**
+- **Server** — Headless, cloud-init ready, factory reset capable
+- **Desktop** — Same as Server + desktop environment (GUI)
+
+**5. Write to your SD card** and boot!
+
+> **Note:** After updating the custom OS list, restart Pi Imager for the new images to appear. Releases are not frequent, so this is usually not needed often.
+
+## What is PiOpsOS?
+
+PiOpsOS is a custom Raspberry Pi operating system designed for **DevOps automation** and **Infrastructure as Code**. It allows you to:
+
+1. **Boot a clean OS** — Fresh, unconfigured system every time
+2. **Configure automatically** via cloud-init or your scripts (e.g. Ansible)
+3. **Test your setup** — Apply IaC, verify with tools like Testinfra
+4. **Reset instantly** — Factory reset without re-flashing the SD card
+5. **Repeat** — Test different configurations on the same Pi, all via SSH
+
+### Key Features
+- **Factory Reset:** Run `sudo /boot/boot_to_recovery restore` to reset your Pi to a clean state — no physical SD card access needed
+- **Kernel Hold:** `raspberrypi-kernel` is held to prevent upgrade-induced reset failures (see [issue #27](https://github.com/einfachIT/epicPiOS/issues/27))
+- **Cloud-init Ready:** Pre-configured for unattended network and user setup
+- **Supports:** Pi 5, Pi 4, Pi 3, Pi Zero 2W (64-bit)
 
 ## Important Notes
-Upgrading the kernel may break the reset capability. For this reason, raspberrypi-kernel package is set on hold with ```apt-mark hold raspberrypi-kernel```.
-see issue: https://github.com/einfachIT/epicPiOS/issues/27
+
+- **Upgrading the kernel may break the reset capability.** The `raspberrypi-kernel` package is set on hold via `apt-mark hold raspberrypi-kernel`.
 
 ## Usage
-1. Dowwnload zip from https://drive.google.com/file/d/1vzAD91In2SJPU6bSp5QYZjtqc8LWPEpH/view?usp=sharing
-2. Image your sd card with the raspberry pi imager.
-3. Boot your rapspi with the new sd card
-4. To factory reset your pi use: ```sudo /boot/boot_to_recovery restore```
 
-To only switch between booting to recovery partition and normal root partition use ```sudo /boot/boot_to_recovery``` and ```sudo /boot/boot_to_root``` without any options.
+### Manual Image Download
+
+1. Download the latest images from [GitHub Releases](https://github.com/einfachIT/PiOpsOS/releases)
+2. Write to SD card using Raspberry Pi Imager or `dd`
+3. Boot your Raspberry Pi
+4. Factory reset: `sudo /boot/boot_to_recovery restore`
+
+### Switch Boot Partition
+
+- To boot into recovery: `sudo /boot/boot_to_recovery`
+- To boot into normal system: `sudo /boot/boot_to_root`
 
 ## Build
-1. checkout repo
-2. ```docker run -t -v /dev:/dev -v $(pwd):/epicPiOS --privileged ubuntu:focal /bin/bash -c 'cd epicPiOS; ./epic-server-answers | ./create_epicPiOS'```
 
-resulting image is then stored in ./tmp
+Build locally on your workstation:
+
+```bash
+cd epicPiOS
+# Server image
+./epic-server-answers | ./create_epicPiOS
+# Desktop image
+./epic-desktop-answers | ./create_epicPiOS
+```
+
+The resulting image is stored in `./tmp/`.
+
+Full Docker build:
+
+```bash
+docker run -t \
+  -v /dev:/dev \
+  -v $(pwd):/epicPiOS \
+  --privileged \
+  ubuntu:focal \
+  /bin/bash -c 'cd epicPiOS; ./epic-server-answers | ./create_epicPiOS'
+```
 
 # Runner check commit
