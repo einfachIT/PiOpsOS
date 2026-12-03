@@ -1,18 +1,35 @@
 name: Build PiOpsOS
 
 on:
-  push:
-    tags:
-      - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. v7.2.0). Leave empty to use latest tag.'
+        required: false
+        type: string
+        default: ''
 
 jobs:
   build-server:
     name: Build Server
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ -n "${{ github.event.inputs.version }}" ]]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION=$(git describe --tags --abbrev=0 2>/dev/null || echo "latest")
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Using version: $VERSION"
 
       - name: Build Server image
         run: |
@@ -23,22 +40,84 @@ jobs:
             ubuntu:focal \
             /bin/bash -c 'cd epicPiOS; ./epic-server-answers | ./create_epicPiOS'
 
-      - name: Rename artifact
+      - name: Prepare artifact
+        id: artifact
         run: |
           IMG=$(ls -t tmp/*.restore.img | head -1)
           if [ -z "$IMG" ]; then
             echo "No build artifact found in tmp/"
             exit 1
           fi
-          ARTIFACT_NAME="epicPiOS-server-${{ github.run_number }}.img"
+          ARTIFACT_NAME="epicPiOS-server-${{ steps.version.outputs.version }}.img"
           cp "$IMG" "$ARTIFACT_NAME"
-          echo "ARTIFACT_NAME=$ARTIFACT_NAME" >> "$GITHUB_ENV"
+          echo "name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$ARTIFACT_NAME" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "file_size=$(stat -c%s "$ARTIFACT_NAME")" >> "$GITHUB_OUTPUT"
           echo "Built: $IMG → $ARTIFACT_NAME"
-          ls -lh "$ARTIFACT_NAME"
 
-      - name: Upload Server artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: ${{ env.ARTIFACT_NAME }}
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ steps.artifact.outputs.name }}
           retention-days: 30
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            "${{ steps.artifact.outputs.name }}"
+
+      - name: Update os-list.json
+        if: github.event_name == 'release'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARTIFACT: ${{ steps.artifact.outputs.name }}
+          SHA256: ${{ steps.artifact.outputs.sha256 }}
+          FILE_SIZE: ${{ steps.artifact.outputs.file_size }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
+          PUBLISHED_AT: ${{ github.event.release.published_at }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 << 'PYEOF'
+          import json, os, sys
+
+          version = os.environ["VERSION"]
+          artifact = os.environ["ARTIFACT"]
+          sha256 = os.environ["SHA256"]
+          file_size = os.environ["FILE_SIZE"]
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          published_at = os.environ["PUBLISHED_AT"]
+
+          with open("os_list.json", "r") as f:
+              data = json.load(f)
+
+          url = f"https://github.com/{repo}/releases/download/{tag}/{artifact}"
+
+          entry = data["os_list"][0]
+          entry["url"] = url
+          entry["release_date"] = published_at
+          entry["extract_size"] = int(file_size)
+          entry["image_download_size"] = int(file_size)
+          entry["image_download_sha256"] = sha256
+
+          with open("os_list.json", "w") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+
+          print(f"Updated os_list.json for {version} ({tag})")
+          PYEOF
+
+          # On release checkout we're on a tag — switch to main, update, push back
+          git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout main
+          git pull --ff-only
+          git add os_list.json
+          git commit -m "chore(os-list): update for $VERSION ($TAG)" || echo "No changes to commit"
+          git push origin main
