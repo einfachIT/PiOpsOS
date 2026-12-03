@@ -190,15 +190,20 @@ jobs:
             "${{ steps.artifact.outputs.name }}"
 
 # ============================================================
-# Job 3: Update os-list.json (only on release — single commit for both flavors)
+# Job 3: Update os-list.json (only on successful release)
 # ============================================================
   update-os-list:
     name: Update os-list.json
     runs-on: ubuntu-latest
     needs: [build-server, build-desktop]
-    if: github.event_name == 'release'
+    if: >-
+      always() &&
+      github.event_name == 'release' &&
+      needs.build-server.result == 'success' &&
+      needs.build-desktop.result == 'success'
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_EVENT_RELEASE_PUBLISHED_AT: ${{ github.event.release.published_at }}
       # Pass build outputs as env vars to the Python script
       BUILD_SERVER_ARTIFACT: ${{ needs.build-server.outputs.artifact_name }}
       BUILD_SERVER_RAW_SIZE: ${{ needs.build-server.outputs.raw_size }}
@@ -240,6 +245,7 @@ jobs:
           desktop_raw_size = int(os.environ.get("BUILD_DESKTOP_RAW_SIZE", "0") or "0")
           desktop_comp_size = int(os.environ.get("BUILD_DESKTOP_COMP_SIZE", "0") or "0")
           desktop_comp_sha256 = os.environ.get("BUILD_DESKTOP_COMP_SHA256", "")
+          published_at = os.environ.get("GITHUB_EVENT_RELEASE_PUBLISHED_AT", "")
 
           # Auto-populated GitHub env vars
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -259,7 +265,7 @@ jobs:
                   "description": "Custom Trixie image with cloud-init support and factory reset capability",
                   "flavor": flavor,
                   "icon": "https://raspberrypi.org",
-                  "release_date": os.environ.get("GITHUB_EVENT_RELEASE_PUBLISHED_AT", ""),
+                  "release_date": published_at,
                   "extract_size": 0,
                   "image_download_size": 0,
                   "image_download_sha256": "",
@@ -282,7 +288,7 @@ jobs:
               server_url = f"https://github.com/{repo}/releases/download/{tag}/{server_artifact}"
               server_entry = find_or_create_entry(os_list, "server")
               server_entry["url"] = server_url
-              server_entry["release_date"] = os.environ.get("GITHUB_EVENT_RELEASE_PUBLISHED_AT", "")
+              server_entry["release_date"] = published_at
               server_entry["extract_size"] = server_raw_size
               server_entry["image_download_size"] = server_comp_size
               server_entry["image_download_sha256"] = server_comp_sha256
@@ -293,7 +299,7 @@ jobs:
               desktop_url = f"https://github.com/{repo}/releases/download/{tag}/{desktop_artifact}"
               desktop_entry = find_or_create_entry(os_list, "desktop")
               desktop_entry["url"] = desktop_url
-              desktop_entry["release_date"] = os.environ.get("GITHUB_EVENT_RELEASE_PUBLISHED_AT", "")
+              desktop_entry["release_date"] = published_at
               desktop_entry["extract_size"] = desktop_raw_size
               desktop_entry["image_download_size"] = desktop_comp_size
               desktop_entry["image_download_sha256"] = desktop_comp_sha256
