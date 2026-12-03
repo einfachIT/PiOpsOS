@@ -55,7 +55,7 @@ jobs:
 
           # Compress with xz
           XZ_NAME="epicPiOS-server-${{ steps.version.outputs.version }}.img.xz"
-          xz -k -6 "$IMG" -o "$XZ_NAME"
+          xz -k -6 -o "$XZ_NAME" "$IMG"
 
           # Get compressed stats
           COMP_SIZE=$(stat -c%s "$XZ_NAME")
