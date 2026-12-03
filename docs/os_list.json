@@ -1,0 +1,40 @@
+{
+  "os_list": [
+    {
+      "name": "Raspberry Pi DevOPS OS",
+      "description": "Custom Trixie image with cloud-init support and factory reset capability",
+      "flavor": "server",
+      "icon": "https://raspberrypi.org",
+      "release_date": "",
+      "extract_size": 4087349248,
+      "image_download_size": 645238492,
+      "image_download_sha256": "a6e1cdc5d2d96606f01d94e20966250bba5aa2c058426c733aaa98fcdd77c43b",
+      "url": "https://github.com/einfachIT/PiOpsOS/actions/runs/47162087949",
+      "devices": [
+        "pi5-64bit",
+        "pi4-64bit",
+        "pi3-64bit",
+        "pi02w-64bit"
+      ],
+      "init_format": "cloudinit-rpi"
+    },
+    {
+      "name": "Raspberry Pi DevOPS OS",
+      "description": "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
+      "flavor": "desktop",
+      "icon": "https://raspberrypi.org",
+      "release_date": "",
+      "extract_size": 7753170944,
+      "image_download_size": 1521149892,
+      "image_download_sha256": "b79996afa46771032be22028959d7a7c0eb8296e56ab5dc5f60440d604cdd134",
+      "url": "https://github.com/einfachIT/PiOpsOS/actions/runs/47162087949",
+      "devices": [
+        "pi5-64bit",
+        "pi4-64bit",
+        "pi3-64bit",
+        "pi02w-64bit"
+      ],
+      "init_format": "cloudinit-rpi"
+    }
+  ]
+}
