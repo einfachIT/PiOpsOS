@@ -11,6 +11,10 @@ on:
         type: string
         default: ''
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-server:
     name: Build Server
@@ -53,9 +57,9 @@ jobs:
           RAW_SIZE=$(stat -c%s "$IMG")
           RAW_SHA256=$(sha256sum "$IMG" | awk '{print $1}')
 
-          # Compress with xz
+          # Compress with xz (use -c for stdout + redirect since -o not supported)
           XZ_NAME="epicPiOS-server-${{ steps.version.outputs.version }}.img.xz"
-          xz -k -6 -o "$XZ_NAME" "$IMG"
+          xz -k -6 -c "$IMG" > "$XZ_NAME"
 
           # Get compressed stats
           COMP_SIZE=$(stat -c%s "$XZ_NAME")
