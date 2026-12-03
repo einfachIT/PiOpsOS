@@ -304,3 +304,22 @@ jobs:
         run: |
           gh release upload "${{ github.event.release.tag_name }}" \
             "os_list.json"
+      - name: Deploy to GitHub Pages
+        run: |
+          # Copy os_list.json to docs/ for GitHub Pages serving
+          cp os_list.json docs/os_list.json
+
+          # Configure git
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # Stage changes
+          git add docs/os_list.json docs/_headers
+
+          # Commit if there are changes
+          git diff --cached --quiet || {
+            git commit -m "docs: update os_list.json for GitHub Pages [skip ci]"
+            git push origin main
+            echo "✅ Deployed to GitHub Pages"
+          } || echo "⏭️  No changes to deploy"
+
