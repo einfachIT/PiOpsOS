@@ -309,13 +309,6 @@ jobs:
           # Copy os_list.json to docs/ for GitHub Pages serving
           cp os_list.json docs/os_list.json
 
-          # Create _headers file for correct Content-Type
-          mkdir -p docs
-          cat > docs/_headers << 'EOF'
-          /os_list.json
-            content-type: application/json
-          EOF
-
           # Configure git
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -323,6 +316,13 @@ jobs:
           # Fetch and checkout main (for GitHub Pages which serves from main/docs/)
           git fetch origin main
           git checkout main
+
+          # Create _headers file for correct Content-Type (AFTER checkout to main)
+          mkdir -p docs
+          cat > docs/_headers << 'EOF'
+          /os_list.json
+            content-type: application/json
+          EOF
 
           # Stage changes
           git add docs/os_list.json docs/_headers
