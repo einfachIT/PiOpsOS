@@ -1,4 +1,4 @@
-name: Build Desktop
+name: Build PiOpsOS Desktop
 
 on:
   release:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build-desktop:
-    name: Build Desktop
+    name: Build PiOpsOS Desktop
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -35,7 +35,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Using version: $VERSION"
 
-      - name: Build Desktop image
+      - name: Build PiOpsOS Desktop image
         run: |
           docker run -t \
             -v /dev:/dev \

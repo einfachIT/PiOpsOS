@@ -1,4 +1,4 @@
-name: Build PiOpsOS
+name: Build PiOpsOS Server
 
 on:
   release:
