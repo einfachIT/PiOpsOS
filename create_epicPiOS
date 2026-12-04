@@ -144,7 +144,6 @@ echo "=== Step 2: Creating image ($IMAGE_MB MB) ==="
 echo "Creating image..."
 dd if=/dev/zero of="${WORKDIR}/${MAIN_OS_BASE}.restore.img" bs=1M count="$IMAGE_MB" status=progress
 
-UUID_BASE_ROOT=$(uuidgen)
 PARTUUID=$(tr -dc 'a-f0-9' < /dev/urandom 2>/dev/null | head -c8)
 
 # Partition layout (4 partitions, MBR compatible) — jetzt mit dynamischem P3
@@ -199,12 +198,6 @@ echo "Copying data to partitions..."
 # p3: Base rootfs = main OS root filesystem (readable, customizable)
 dd if="/dev/mapper/loop${MAIN_LOOP}p2" of="/dev/mapper/loop${BLANK_LOOP}p3" bs=4M status=progress
 
-# p4: Overlay — start empty (will fill during first boot)
-dd if=/dev/zero of="/dev/mapper/loop${BLANK_LOOP}p4" bs=4M count=0 status=none
-
-# ---- Create mount point for boot B on rootfs ----
-mkdir -p "${ROOTFS_MOUNT}/boot/b"
-
 # ==================== MOUNT AND CONFIGURE ====================
 echo "Mounting partitions..."
 BOOT_A_MOUNT="${WORKDIR}/mnt/boot_a"
@@ -218,6 +211,13 @@ mount "/dev/mapper/loop${BLANK_LOOP}p1" "$BOOT_A_MOUNT"
 mount "/dev/mapper/loop${BLANK_LOOP}p2" "$BOOT_B_MOUNT"
 mount "/dev/mapper/loop${BLANK_LOOP}p3" "$ROOTFS_MOUNT"
 mount "/dev/mapper/loop${BLANK_LOOP}p4" "$OVERLAY_MOUNT"
+
+# ---- Create mount point for boot B on rootfs ----
+mkdir -p "${ROOTFS_MOUNT}/boot/b"
+
+# ---- Force MODULES=most for initramfs so kernel upgrades succeed over overlayroot ----
+mkdir -p "${ROOTFS_MOUNT}/etc/initramfs-tools/conf.d"
+echo "MODULES=most" > "${ROOTFS_MOUNT}/etc/initramfs-tools/conf.d/zz-modules-most.conf"
 
 # ---- Copy boot files from main image (p1) into formatted partitions ----
 # Boot files (kernel, config.txt, cmdline.txt, start.elf) are identical in the source image.
@@ -424,7 +424,7 @@ touch /run/vendor-switch-slot-b
 EOF
 echo "Vendor-data written to ${BOOT_A_MOUNT}/vendor-data"
 
-# ---- Copy helper scripts to boot A partition ----
+# ---- Copy helper scripts to boot B partition ----
 cp boot_to_recovery          "${BOOT_B_MOUNT}/"
 
 
@@ -446,11 +446,11 @@ echo "  p3 (rootfs):    ${P3_SIZE} sectors ($((P3_SIZE * 512 / 1048576)) MB)   (
 echo "  p4 (overlay):   ${P4_SIZE} sectors ($((P4_SIZE * 512 / 1048576)) MB)   (ext4, wiped for reset)"
 echo ""
 echo "Boot behavior:"
-echo "  - Boot mounts p2 (base rootfs) read-only"
+echo "  - Boot mounts p3 (base rootfs) read-only"
 echo "  - overlayroot mounts p4 as writable overlay on top"
 echo "  - All changes (logs, configs, packages) go to p4"
-echo "  - Rebooting preserves p2, p4 survives"
-echo "  - Factory reset: wipe p4, reboot (restores to customized p2)"
+echo "  - Rebooting preserves p3, p4 survives"
+echo "  - Factory reset: wipe p4, reboot (restores to customized p3)"
 echo "  - Kernel update: new files copied to other boot partition, autoboot.txt toggled"
 echo ""
 echo "To flash:"
