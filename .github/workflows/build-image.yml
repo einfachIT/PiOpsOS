@@ -84,17 +84,16 @@ jobs:
           echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
           echo "Built: $IMG → $XZ_NAME"
 
-          # Generate metadata JSON (must be here — bash vars unavailable in next step)
-          cat > server-meta.json << EOF
-          {
-            "version": "${{ steps.version.outputs.version }}",
-            "filename": "${{ steps.artifact.outputs.name }}",
-            "extract_size": ${RAW_SIZE},
-            "extract_sha256": "${RAW_SHA256}",
-            "xz_size": ${COMP_SIZE},
-            "xz_sha256": "${COMP_SHA256}"
-          }
-          EOF
+          # Generate metadata JSON
+          jq -n \
+            --arg ver "${{ steps.version.outputs.version }}" \
+            --arg fn "${{ steps.artifact.outputs.name }}" \
+            --argjson es "$RAW_SIZE" \
+            --arg esh "$RAW_SHA256" \
+            --argjson cs "$COMP_SIZE" \
+            --arg csh "$COMP_SHA256" \
+            '{version: $ver, filename: $fn, extract_size: $es, extract_sha256: $esh, xz_size: $cs, xz_sha256: $csh}' \
+            > server-meta.json
           echo "Server metadata:"
           cat server-meta.json
 
@@ -181,17 +180,16 @@ jobs:
           echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
           echo "Built: $IMG → $XZ_NAME"
 
-          # Generate metadata JSON (must be here — bash vars unavailable in next step)
-          cat > desktop-meta.json << EOF
-          {
-            "version": "${{ steps.version.outputs.version }}",
-            "filename": "${{ steps.artifact.outputs.name }}",
-            "extract_size": ${RAW_SIZE},
-            "extract_sha256": "${RAW_SHA256}",
-            "xz_size": ${COMP_SIZE},
-            "xz_sha256": "${COMP_SHA256}"
-          }
-          EOF
+          # Generate metadata JSON
+          jq -n \
+            --arg ver "${{ steps.version.outputs.version }}" \
+            --arg fn "${{ steps.artifact.outputs.name }}" \
+            --argjson es "$RAW_SIZE" \
+            --arg esh "$RAW_SHA256" \
+            --argjson cs "$COMP_SIZE" \
+            --arg csh "$COMP_SHA256" \
+            '{version: $ver, filename: $fn, extract_size: $es, extract_sha256: $esh, xz_size: $cs, xz_sha256: $csh}' \
+            > desktop-meta.json
           echo "Desktop metadata:"
           cat desktop-meta.json
 
