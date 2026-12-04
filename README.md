@@ -10,7 +10,7 @@ An always-resettable Operating System based on Raspberry Pi OS (Trixie). Inspire
 
 **3. Paste this URL:**
 ```
-https://einfachIT.github.io/PiOpsOS/docs/os_list.json
+https://einfachIT.github.io/PiOpsOS/os_list.json
 ```
 This is a **permanent link** to the os_list.json hosted on GitHub Pages. It always points to the latest PiOpsOS release. It will be available for use on your Raspberry Pi devices via the Pi Imager.
 
