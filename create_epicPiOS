@@ -365,6 +365,9 @@ Content-Type: text/x-shellscript; charset="us-ascii"
 #!/bin/bash
 set -euxo pipefail
 
+# Mirror all first-boot provisioning output to HDMI (tty1) as well as cloud-init-output.log
+[ -w /dev/tty1 ] && exec > >(tee -a /dev/tty1) 2>&1
+
 # Guard: do nothing if already booted into an active overlayroot
 if findmnt -n -o FSTYPE / | grep -qx "overlay"; then
   exit 0
@@ -398,6 +401,10 @@ udevadm settle --timeout=10
 
 # 4. Initialize Partition 4 overlay & configure autoboot.txt for slot B
 /bin/sh /boot/firmware/reset-overlay.sh --init
+
+if ! grep -q "systemd.run=" /boot/firmware/cmdline.txt; then
+  sed -i 's|$| systemd.run="/bin/sh /boot/firmware/reset-overlay.sh" systemd.run_success_action=none systemd.run_failure_action=none systemd.wants=kernel-command-line.service|' /boot/firmware/cmdline.txt
+fi
 
 cat > /boot/firmware/autoboot.txt <<'AUTOBOOT'
 [all]
