@@ -12,10 +12,20 @@ on:
         required: false
         type: string
         default: ''
+      run_server:
+        description: 'Build server image'
+        required: true
+        type: boolean
+        default: true
+      run_desktop:
+        description: 'Build desktop image (requires run_server=true)'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: "pages-${{ github.run_id }}"
+  cancel-in-progress: false
 
 # ============================================================
 # Job 1: Build Server Image
@@ -25,13 +35,9 @@ jobs:
     name: Build Server Image
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      artifact_name: ${{ steps.artifact.outputs.name }}
-      raw_size: ${{ steps.artifact.outputs.raw_size }}
-      raw_sha256: ${{ steps.artifact.outputs.raw_sha256 }}
-      comp_size: ${{ steps.artifact.outputs.comp_size }}
-      comp_sha256: ${{ steps.artifact.outputs.comp_sha256 }}
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_server == 'true')
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -65,28 +71,38 @@ jobs:
             exit 1
           fi
 
-          # Get raw image stats before compression
           RAW_SIZE=$(stat -c%s "$IMG")
           RAW_SHA256=$(sha256sum "$IMG" | awk '{print $1}')
 
-          # Compress with xz
           XZ_NAME="epicPiOS-server-${{ steps.version.outputs.version }}.img.xz"
           xz -k -6 -c "$IMG" > "$XZ_NAME"
 
-          # Get compressed stats
           COMP_SIZE=$(stat -c%s "$XZ_NAME")
           COMP_SHA256=$(sha256sum "$XZ_NAME" | awk '{print $1}')
 
           echo "name=$XZ_NAME" >> "$GITHUB_OUTPUT"
-          echo "raw_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
-          echo "raw_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
-          echo "comp_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
-          echo "comp_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
-          echo "Built: $IMG → $XZ_NAME"
+          echo "extract_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
+          echo "extract_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
+          echo "xz_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
+          echo "xz_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
           echo "Raw: ${RAW_SIZE} bytes ($RAW_SHA256)"
           echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
+          echo "Built: $IMG → $XZ_NAME"
 
-      - name: Upload artifact
+          # Generate metadata JSON
+          jq -n \
+            --arg ver "${{ steps.version.outputs.version }}" \
+            --arg fn "$XZ_NAME" \
+            --argjson es "$RAW_SIZE" \
+            --arg esh "$RAW_SHA256" \
+            --argjson cs "$COMP_SIZE" \
+            --arg csh "$COMP_SHA256" \
+            '{version: $ver, filename: $fn, extract_size: $es, extract_sha256: $esh, xz_size: $cs, xz_sha256: $csh}' \
+            > server-meta.json
+          echo "Server metadata:"
+          cat server-meta.json
+
+      - name: Upload server artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}
@@ -101,25 +117,23 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" \
             "${{ steps.artifact.outputs.name }}"
 
+      - name: Upload server metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-meta.json
+          path: server-meta.json
+          retention-days: 30
+
 # ============================================================
-# Job 2: Build Desktop Image (depends on server — resources limited)
+# Job 2: Build Desktop Image (manual only)
+# Depends on build-server
 # ============================================================
   build-desktop:
     name: Build Desktop Image
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs: build-server
-    if: >-
-      (github.event_name == 'release') ||
-      (github.event_name == 'workflow_dispatch') ||
-      (github.event_name == 'push' && github.ref != 'refs/heads/main')
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      artifact_name: ${{ steps.artifact.outputs.name }}
-      raw_size: ${{ steps.artifact.outputs.raw_size }}
-      raw_sha256: ${{ steps.artifact.outputs.raw_sha256 }}
-      comp_size: ${{ steps.artifact.outputs.comp_size }}
-      comp_sha256: ${{ steps.artifact.outputs.comp_sha256 }}
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_desktop == 'true' && github.event.inputs.run_server == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -153,178 +167,172 @@ jobs:
             exit 1
           fi
 
-          # Get raw image stats before compression
           RAW_SIZE=$(stat -c%s "$IMG")
           RAW_SHA256=$(sha256sum "$IMG" | awk '{print $1}')
 
-          # Compress with xz
           XZ_NAME="epicPiOS-desktop-${{ steps.version.outputs.version }}.img.xz"
           xz -k -6 -c "$IMG" > "$XZ_NAME"
 
-          # Get compressed stats
           COMP_SIZE=$(stat -c%s "$XZ_NAME")
           COMP_SHA256=$(sha256sum "$XZ_NAME" | awk '{print $1}')
 
           echo "name=$XZ_NAME" >> "$GITHUB_OUTPUT"
-          echo "raw_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
-          echo "raw_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
-          echo "comp_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
-          echo "comp_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
-          echo "Built: $IMG → $XZ_NAME"
+          echo "extract_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
+          echo "extract_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
+          echo "xz_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
+          echo "xz_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
           echo "Raw: ${RAW_SIZE} bytes ($RAW_SHA256)"
           echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
+          echo "Built: $IMG → $XZ_NAME"
 
-      - name: Upload artifact
+          # Generate metadata JSON
+          jq -n \
+            --arg ver "${{ steps.version.outputs.version }}" \
+            --arg fn "$XZ_NAME" \
+            --argjson es "$RAW_SIZE" \
+            --arg esh "$RAW_SHA256" \
+            --argjson cs "$COMP_SIZE" \
+            --arg csh "$COMP_SHA256" \
+            '{version: $ver, filename: $fn, extract_size: $es, extract_sha256: $esh, xz_size: $cs, xz_sha256: $csh}' \
+            > desktop-meta.json
+          echo "Desktop metadata:"
+          cat desktop-meta.json
+
+      - name: Upload desktop artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ steps.artifact.outputs.name }}
           retention-days: 30
 
-      - name: Attach to release
-        if: github.event_name == 'release'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            "${{ steps.artifact.outputs.name }}"
+      - name: Upload desktop metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-meta.json
+          path: desktop-meta.json
+          retention-days: 30
 
 # ============================================================
-# Job 3: Generate os-list.json as artifact
+# Job 3: Deploy to GitHub Pages (native actions/deploy-pages)
 # ============================================================
-  build-os-list:
-    name: Generate os-list.json
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    needs: build-server
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    needs: [build-server, build-desktop]
-    if: >-
-      always() &&
-      needs.build-server.result == 'success'
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GITHUB_EVENT_NAME: ${{ github.event_name }}
-      GITHUB_EVENT_RELEASE_PUBLISHED_AT: ${{ github.event.release.published_at }}
-      # Build outputs passed as env vars
-      BUILD_SERVER_ARTIFACT: ${{ needs.build-server.outputs.artifact_name }}
-      BUILD_SERVER_RAW_SIZE: ${{ needs.build-server.outputs.raw_size }}
-      BUILD_SERVER_RAW_SHA256: ${{ needs.build-server.outputs.raw_sha256 }}
-      BUILD_SERVER_COMP_SIZE: ${{ needs.build-server.outputs.comp_size }}
-      BUILD_SERVER_COMP_SHA256: ${{ needs.build-server.outputs.comp_sha256 }}
-      BUILD_DESKTOP_ARTIFACT: ${{ needs.build-desktop.outputs.artifact_name }}
-      BUILD_DESKTOP_RAW_SIZE: ${{ needs.build-desktop.outputs.raw_size }}
-      BUILD_DESKTOP_RAW_SHA256: ${{ needs.build-desktop.outputs.raw_sha256 }}
-      BUILD_DESKTOP_COMP_SIZE: ${{ needs.build-desktop.outputs.comp_size }}
-      BUILD_DESKTOP_COMP_SHA256: ${{ needs.build-desktop.outputs.comp_sha256 }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Generate os-list.json
+      - name: Download server metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: server-meta.json
+          path: .
+
+      - name: Download desktop metadata (optional)
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-meta.json
+          path: .
+        continue-on-error: true
+
+      - name: Display metadata files
+        run: |
+          echo "=== server-meta.json ==="
+          cat server-meta.json
+          echo ""
+          echo "=== desktop-meta.json ==="
+          if [ -f desktop-meta.json ]; then
+            cat desktop-meta.json
+          else
+            echo "(not found)"
+          fi
+
+      - name: Generate os_list.json
         run: |
           python3 << 'PYEOF'
-          import json, os
+          import json
+          import os
+          from datetime import datetime, timezone
 
-          server_artifact = os.environ.get("BUILD_SERVER_ARTIFACT", "")
-          desktop_artifact = os.environ.get("BUILD_DESKTOP_ARTIFACT", "")
-          server_raw_size = int(os.environ.get("BUILD_SERVER_RAW_SIZE", "0") or "0")
-          server_comp_size = int(os.environ.get("BUILD_SERVER_COMP_SIZE", "0") or "0")
-          server_comp_sha256 = os.environ.get("BUILD_SERVER_COMP_SHA256", "")
-          desktop_raw_size = int(os.environ.get("BUILD_DESKTOP_RAW_SIZE", "0") or "0")
-          desktop_comp_size = int(os.environ.get("BUILD_DESKTOP_COMP_SIZE", "0") or "0")
-          desktop_comp_sha256 = os.environ.get("BUILD_DESKTOP_COMP_SHA256", "")
-          published_at = os.environ.get("GITHUB_EVENT_RELEASE_PUBLISHED_AT", "")
+          entries = []
 
-          repo = os.environ["GITHUB_REPOSITORY"]
-          tag = os.environ["GITHUB_REF_NAME"]
-          event = os.environ["GITHUB_EVENT_NAME"]
-          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          # Always include server
+          with open("server-meta.json") as f:
+              meta = json.load(f)
 
-          # Determine URL base based on event type
-          if event == "release":
-              url_base = f"https://github.com/{repo}/releases/download/{tag}"
-          else:
-              # For push/builds: link to actions run page for manual download
-              url_base = f"https://github.com/{repo}/actions/runs/{run_id}"
+          entries.append({
+              "name": "Raspberry Pi DevOPS OS",
+              "description": "Custom Trixie image with cloud-init support and factory reset capability",
+              "flavor": "server",
+              "icon": "https://raspberrypi.org",
+              "release_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "extract_size": meta["extract_size"],
+              "image_download_size": meta["xz_size"],
+              "image_download_sha256": meta["xz_sha256"],
+              "url": f"https://github.com/${{ github.repository }}/releases/download/{meta['version']}/{meta['filename']}",
+              "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+              "init_format": "cloudinit-rpi"
+          })
+          print(f"Added server entry: {meta['filename']}")
 
-          os_list = []
+          # Optionally include desktop
+          if os.path.exists("desktop-meta.json"):
+              with open("desktop-meta.json") as f:
+                  meta = json.load(f)
 
-          if server_artifact:
-              entry = {
-                  "name": "Raspberry Pi DevOPS OS",
-                  "description": "Custom Trixie image with cloud-init support and factory reset capability",
-                  "flavor": "server",
-                  "icon": "https://raspberrypi.org",
-                  "release_date": published_at,
-                  "extract_size": server_raw_size,
-                  "image_download_size": server_comp_size,
-                  "image_download_sha256": server_comp_sha256,
-                  "url": f"{url_base}/{server_artifact}" if event == "release" else url_base,
-                  "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
-                  "init_format": "cloudinit-rpi"
-              }
-              os_list.append(entry)
-              print(f"Added server: {server_artifact}")
-
-          if desktop_artifact:
-              entry = {
+              entries.append({
                   "name": "Raspberry Pi DevOPS OS",
                   "description": "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
                   "flavor": "desktop",
                   "icon": "https://raspberrypi.org",
-                  "release_date": published_at,
-                  "extract_size": desktop_raw_size,
-                  "image_download_size": desktop_comp_size,
-                  "image_download_sha256": desktop_comp_sha256,
-                  "url": f"{url_base}/{desktop_artifact}" if event == "release" else url_base,
+                  "release_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "extract_size": meta["extract_size"],
+                  "image_download_size": meta["xz_size"],
+                  "image_download_sha256": meta["xz_sha256"],
+                  "url": f"https://github.com/${{ github.repository }}/releases/download/{meta['version']}/{meta['filename']}",
                   "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
                   "init_format": "cloudinit-rpi"
-              }
-              os_list.append(entry)
-              print(f"Added desktop: {desktop_artifact}")
+              })
+              print(f"Added desktop entry: {meta['filename']}")
 
           with open("os_list.json", "w") as f:
-              json.dump({"os_list": os_list}, f, indent=2)
+              json.dump({"os_list": entries}, f, indent=2)
               f.write("\n")
 
-          print(f"Generated os_list.json with {len(os_list)} entries")
-          if event != "release":
-              print("NOTE: This is a build artifact — use release versions for Pi Imager")
+          print(f"Generated os_list.json with {len(entries)} entries")
           PYEOF
 
-      - name: Upload os-list.json
-        uses: actions/upload-artifact@v4
-        with:
-          name: os_list.json
-          path: os_list.json
-          retention-days: 30
+      - name: Display os_list.json
+        run: cat os_list.json
 
-      - name: Attach to release
-        if: github.event_name == 'release'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy pages files to docs/
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            "os_list.json"
-      - name: Prepare docs for GitHub Pages
-        if: github.event_name == 'release'
-        needs: build-os-list
-        run: |
-          cp os_list.json docs/os_list.json
-
           mkdir -p docs
-          cat > docs/_headers << 'EOF'
-          /os_list.json
-            content-type: application/json
-          EOF
+          cp index.html docs/
+          cp _headers docs/ 2>/dev/null || true
+          cp os_list.json docs/
+          echo "docs/ contents:"
+          ls -la docs/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'docs'
 
       - name: Deploy to GitHub Pages
-        if: github.event_name == 'release'
-        needs: build-os-list
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          personal_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs
-          force_orphan: true
-          user_name: 'github-actions[bot]'
-          user_email: 'github-actions[bot]@users.noreply.github.com'
-          commit_message: 'docs: update os_list.json for GitHub Pages [skip ci]'
-
+        id: deployment
+        uses: actions/deploy-pages@v4
