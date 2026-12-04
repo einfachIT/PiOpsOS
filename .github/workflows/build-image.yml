@@ -17,11 +17,6 @@ on:
         required: true
         type: boolean
         default: true
-      run_desktop:
-        description: 'Build desktop image (requires run_server=true)'
-        required: true
-        type: boolean
-        default: false
 
 # ============================================================
 # Job 1: Build Server Image
@@ -123,108 +118,13 @@ jobs:
           retention-days: 30
 
 # ============================================================
-# Job 2: Build Desktop Image (manual only)
-# Runs ONLY on workflow_dispatch with run_desktop=true
-# Depends on build-server (needs server-meta.json artifact)
-# ============================================================
-  build-desktop:
-    name: Build Desktop Image
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    needs: build-server
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.run_desktop == 'true' &&
-      github.event.inputs.run_server == 'true'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Determine version
-        id: version
-        run: |
-          if [[ -n "${{ github.event.inputs.version }}" ]]; then
-            VERSION="${{ github.event.inputs.version }}"
-          else
-            VERSION=$(git describe --tags --abbrev=0 2>/dev/null || echo "latest")
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Using version: $VERSION"
-
-      - name: Build PiOpsOS Desktop Image
-        run: |
-          docker run -t \
-            -v /dev:/dev \
-            -v "${{ github.workspace }}:/epicPiOS" \
-            --privileged \
-            ubuntu:focal \
-            /bin/bash -c 'cd epicPiOS; ./epic-desktop-answers | ./create_epicPiOS'
-
-      - name: Prepare artifact (compress with xz)
-        id: artifact
-        run: |
-          IMG=$(ls -t tmp/*.restore.img | head -1)
-          if [ -z "$IMG" ]; then
-            echo "No build artifact found in tmp/"
-            exit 1
-          fi
-
-          RAW_SIZE=$(stat -c%s "$IMG")
-          RAW_SHA256=$(sha256sum "$IMG" | awk '{print $1}')
-
-          XZ_NAME="epicPiOS-desktop-${{ steps.version.outputs.version }}.img.xz"
-          xz -k -6 -c "$IMG" > "$XZ_NAME"
-
-          COMP_SIZE=$(stat -c%s "$XZ_NAME")
-          COMP_SHA256=$(sha256sum "$XZ_NAME" | awk '{print $1}')
-
-          echo "name=$XZ_NAME" >> "$GITHUB_OUTPUT"
-          echo "extract_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
-          echo "extract_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
-          echo "xz_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
-          echo "xz_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
-          echo "Raw: ${RAW_SIZE} bytes ($RAW_SHA256)"
-          echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
-          echo "Built: $IMG → $XZ_NAME"
-
-          # Generate metadata JSON
-          jq -n \
-            --arg ver "${{ steps.version.outputs.version }}" \
-            --arg fn "$XZ_NAME" \
-            --argjson es "$RAW_SIZE" \
-            --arg esh "$RAW_SHA256" \
-            --argjson cs "$COMP_SIZE" \
-            --arg csh "$COMP_SHA256" \
-            '{version: $ver, filename: $fn, extract_size: $es, extract_sha256: $esh, xz_size: $cs, xz_sha256: $csh}' \
-            > desktop-meta.json
-          echo "Desktop metadata:"
-          cat desktop-meta.json
-
-      - name: Upload desktop artifact to Actions
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: ${{ steps.artifact.outputs.name }}
-          retention-days: 30
-
-      - name: Upload desktop metadata for deploy
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-meta.json
-          path: desktop-meta.json
-          retention-days: 30
-
-# ============================================================
-# Job 3: Deploy to GitHub Pages (gh-pages branch)
-# Runs on: release OR workflow_dispatch(run_desktop=true)
-# Only when server-meta.json is available
+# Job 2: Deploy to GitHub Pages (gh-pages branch)
+# Runs ONLY on release (server only in os_list.json)
 # ============================================================
   deploy-gh-pages:
     name: Deploy to GitHub Pages (gh-pages)
     needs: build-server
-    if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_desktop == 'true')
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -241,35 +141,19 @@ jobs:
           name: server-meta.json
           path: .
 
-      - name: Download desktop metadata (optional)
-        uses: actions/download-artifact@v4
-        with:
-          name: desktop-meta.json
-          path: .
-        continue-on-error: true
-
-      - name: Display metadata files
+      - name: Display metadata
         run: |
           echo "=== server-meta.json ==="
           cat server-meta.json
-          echo ""
-          echo "=== desktop-meta.json ==="
-          if [ -f desktop-meta.json ]; then
-            cat desktop-meta.json
-          else
-            echo "(not found - server only deploy)"
-          fi
 
       - name: Generate os_list.json
         run: |
           python3 << 'PYEOF'
           import json
-          import os
           from datetime import datetime, timezone
 
           entries = []
 
-          # Always include server
           with open("server-meta.json") as f:
               meta = json.load(f)
 
@@ -287,26 +171,6 @@ jobs:
               "init_format": "cloudinit-rpi"
           })
           print(f"Added server entry: {meta['filename']}")
-
-          # Optionally include desktop
-          if os.path.exists("desktop-meta.json"):
-              with open("desktop-meta.json") as f:
-                  meta = json.load(f)
-
-              entries.append({
-                  "name": "Raspberry Pi DevOPS OS",
-                  "description": "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
-                  "flavor": "desktop",
-                  "icon": "https://raspberrypi.org",
-                  "release_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                  "extract_size": meta["extract_size"],
-                  "image_download_size": meta["xz_size"],
-                  "image_download_sha256": meta["xz_sha256"],
-                  "url": f"https://github.com/${{ github.repository }}/releases/download/{meta['version']}/{meta['filename']}",
-                  "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
-                  "init_format": "cloudinit-rpi"
-              })
-              print(f"Added desktop entry: {meta['filename']}")
 
           with open("os_list.json", "w") as f:
               json.dump({"os_list": entries}, f, indent=2)
