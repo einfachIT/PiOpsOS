@@ -181,14 +181,6 @@ jobs:
           path: ${{ steps.artifact.outputs.name }}
           retention-days: 30
 
-      - name: Attach to release
-        if: github.event_name == 'release'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            "${{ steps.artifact.outputs.name }}"
-
       - name: Generate desktop metadata
         run: |
           cat > desktop-meta.json << EOF
@@ -215,8 +207,8 @@ jobs:
 # ============================================================
   deploy-pages:
     name: Deploy to GitHub Pages
-    needs: [build-server]
-    if: github.event_name == 'release.published' || (github.event_name == 'workflow_dispatch' && github.event.inputs.flavor == 'desktop')
+    needs: [build-server, build-desktop]
+    if: always() && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.event.inputs.flavor == 'desktop'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
