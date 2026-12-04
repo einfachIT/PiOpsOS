@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiOpsOS — Raspberry Pi Imager Repository</title>
+  <meta name="description" content="PiOpsOS custom Raspberry Pi OS images via Raspberry Pi Imager">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <style>
+    body { padding: 2rem; }
+    .card { max-width: 600px; margin: 0 auto; text-align: center; }
+    .logo { margin-bottom: 1rem; }
+    .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.85rem; }
+    .badge-stable { background: #22863a; color: white; }
+    .badge-dev { background: #6a737d; color: white; }
+    pre { text-align: left; background: #f6f8fa; padding: 1rem; border-radius: 6px; }
+    code { font-size: 0.9rem; }
+    a.btn { display: inline-block; margin-top: 1rem; padding: 0.5rem 1.5rem; background: #0366d6; color: white; text-decoration: none; border-radius: 6px; }
+    a.btn:hover { background: #0256b9; }
+    hr { margin: 2rem 0; }
+    .note { font-size: 0.85rem; color: #666; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="logo"><img src="icons/raspirates.png" alt="RasPiratesOS" style="max-width: 300px; height: auto;"></div>
+      <h1>PiOpsOS Images</h1>
+      <p>Custom Raspberry Pi OS images based on Debian Trixie with cloud-init support and factory reset capability.</p>
+
+      <p>
+        <span class="badge badge-stable">Pi Imager Compatible</span>
+        <span class="badge badge-dev">GitHub Pages</span>
+      </p>
+
+      <hr>
+
+      <h2>📥 Raspberry Pi Imager</h2>
+      <p>Add this repository URL in Pi Imager settings to install PiOpsOS:</p>
+      <pre><code class="language-url">https://einfachIT.github.io/PiOpsOS/os_list.json</code></pre>
+
+      <p class="note">Pi Imager 2.0+ required. Go to <strong>Settings ⚙ → OS USAGE → Use custom repository</strong> and paste the URL above.</p>
+
+      <a class="btn" href="https://github.com/einfachIT/PiOpsOS/releases">View Releases on GitHub</a>
+    </div>
+  </div>
+</body>
+</html>
