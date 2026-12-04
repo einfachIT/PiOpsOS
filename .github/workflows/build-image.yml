@@ -147,6 +147,11 @@ jobs:
           cat server-meta.json
 
       - name: Generate os_list.json
+        env:
+          ICON_URL: "https://einfachIT.github.io/PiOpsOS/icons/raspirates.png"
+          WEBSITE_URL: "https://einfachIT.github.io/PiOpsOS/"
+          OS_NAME: "RasPiratesOS"
+          OS_DESCRIPTION: "Custom Trixie image with cloud-init support and factory reset capability"
         run: |
           python3 << 'PYEOF'
           import json
@@ -158,15 +163,16 @@ jobs:
               meta = json.load(f)
 
           entries.append({
-              "name": "Raspberry Pi DevOPS OS",
-              "description": "Custom Trixie image with cloud-init support and factory reset capability",
+              "name": os.environ["OS_NAME"],
+              "description": os.environ["OS_DESCRIPTION"],
               "flavor": "server",
-              "icon": "https://raspberrypi.org",
+              "icon": os.environ["ICON_URL"],
               "release_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "extract_size": meta["extract_size"],
               "image_download_size": meta["xz_size"],
               "image_download_sha256": meta["xz_sha256"],
               "url": f"https://github.com/${{ github.repository }}/releases/download/{meta['version']}/{meta['filename']}",
+              "website": os.environ["WEBSITE_URL"],
               "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
               "init_format": "cloudinit-rpi"
           })
