@@ -5,29 +5,11 @@
       "description": "Custom Trixie image with cloud-init support and factory reset capability",
       "flavor": "server",
       "icon": "https://raspberrypi.org",
-      "release_date": "2026-12-04T11:08:45Z",
+      "release_date": "2026-12-04T16:30:02Z",
       "extract_size": 4087349248,
-      "image_download_size": 645239584,
-      "image_download_sha256": "1dc1e823549d6b7e04de68ffce22d989e7051d7505f67484f6c98e4e0a52d035",
-      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.5.1/epicPiOS-server-v7.5.1.img.xz",
-      "devices": [
-        "pi5-64bit",
-        "pi4-64bit",
-        "pi3-64bit",
-        "pi02w-64bit"
-      ],
-      "init_format": "cloudinit-rpi"
-    },
-    {
-      "name": "Raspberry Pi DevOPS OS",
-      "description": "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
-      "flavor": "desktop",
-      "icon": "https://raspberrypi.org",
-      "release_date": "2026-12-04T11:08:45Z",
-      "extract_size": 7753170944,
-      "image_download_size": 1521148176,
-      "image_download_sha256": "8556f84a92daaf15eb4da57b1ad8b01a576c67573560139a694028644822d406",
-      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.5.1/epicPiOS-desktop-v7.5.1.img.xz",
+      "image_download_size": 645240708,
+      "image_download_sha256": "6676e79c6a2f8dd11cd213756a448a083216372790c56c75839352117c215250",
+      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.5.3rc1/epicPiOS-server-v7.5.3rc1.img.xz",
       "devices": [
         "pi5-64bit",
         "pi4-64bit",

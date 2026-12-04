@@ -1,8 +1,8 @@
 {
-  "version": "v7.5.2rc5",
-  "filename": "epicPiOS-server-v7.5.2rc5.img.xz",
+  "version": "v7.5.3rc1",
+  "filename": "epicPiOS-server-v7.5.3rc1.img.xz",
   "extract_size": 4087349248,
-  "extract_sha256": "c73e1b3443340e331b16413306e659ae70c2c5f018fbd74ed04e15cdeabffed3",
-  "xz_size": 645239932,
-  "xz_sha256": "f1263540121cfeae35766ba83e3c5b50bf3bbb681356e00e35767b989d1bef48"
+  "extract_sha256": "1e813d3b55c717f729c424b1ffe996a26e398ac84bcdd4f27e9eb7cb9380c379",
+  "xz_size": 645240708,
+  "xz_sha256": "6676e79c6a2f8dd11cd213756a448a083216372790c56c75839352117c215250"
 }
