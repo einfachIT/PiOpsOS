@@ -218,7 +218,9 @@ jobs:
   deploy-gh-pages:
     name: Deploy to GitHub Pages (gh-pages)
     needs: build-server
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_server == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
