@@ -76,9 +76,27 @@ jobs:
           COMP_SHA256=$(sha256sum "$XZ_NAME" | awk '{print $1}')
 
           echo "name=$XZ_NAME" >> "$GITHUB_OUTPUT"
+          echo "extract_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
+          echo "extract_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
+          echo "xz_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
+          echo "xz_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
           echo "Raw: ${RAW_SIZE} bytes ($RAW_SHA256)"
           echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
           echo "Built: $IMG → $XZ_NAME"
+
+          # Generate metadata JSON (must be here — bash vars unavailable in next step)
+          cat > server-meta.json << EOF
+          {
+            "version": "${{ steps.version.outputs.version }}",
+            "filename": "${{ steps.artifact.outputs.name }}",
+            "extract_size": ${RAW_SIZE},
+            "extract_sha256": "${RAW_SHA256}",
+            "xz_size": ${COMP_SIZE},
+            "xz_sha256": "${COMP_SHA256}"
+          }
+          EOF
+          echo "Server metadata:"
+          cat server-meta.json
 
       - name: Upload server artifact
         uses: actions/upload-artifact@v4
@@ -94,21 +112,6 @@ jobs:
         run: |
           gh release upload "${{ github.event.release.tag_name }}" \
             "${{ steps.artifact.outputs.name }}"
-
-      - name: Generate server metadata
-        id: meta
-        run: |
-          cat > server-meta.json << EOF
-          {
-            "version": "${{ steps.version.outputs.version }}",
-            "filename": "${{ steps.artifact.outputs.name }}",
-            "extract_size": $RAW_SIZE,
-            "extract_sha256": "$RAW_SHA256",
-            "xz_size": $COMP_SIZE,
-            "xz_sha256": "$COMP_SHA256"
-          }
-          EOF
-          cat server-meta.json
 
       - name: Upload server metadata
         uses: actions/upload-artifact@v4
@@ -170,9 +173,27 @@ jobs:
           COMP_SHA256=$(sha256sum "$XZ_NAME" | awk '{print $1}')
 
           echo "name=$XZ_NAME" >> "$GITHUB_OUTPUT"
+          echo "extract_size=$RAW_SIZE" >> "$GITHUB_OUTPUT"
+          echo "extract_sha256=$RAW_SHA256" >> "$GITHUB_OUTPUT"
+          echo "xz_size=$COMP_SIZE" >> "$GITHUB_OUTPUT"
+          echo "xz_sha256=$COMP_SHA256" >> "$GITHUB_OUTPUT"
           echo "Raw: ${RAW_SIZE} bytes ($RAW_SHA256)"
           echo "Compressed: ${COMP_SIZE} bytes ($COMP_SHA256)"
           echo "Built: $IMG → $XZ_NAME"
+
+          # Generate metadata JSON (must be here — bash vars unavailable in next step)
+          cat > desktop-meta.json << EOF
+          {
+            "version": "${{ steps.version.outputs.version }}",
+            "filename": "${{ steps.artifact.outputs.name }}",
+            "extract_size": ${RAW_SIZE},
+            "extract_sha256": "${RAW_SHA256}",
+            "xz_size": ${COMP_SIZE},
+            "xz_sha256": "${COMP_SHA256}"
+          }
+          EOF
+          echo "Desktop metadata:"
+          cat desktop-meta.json
 
       - name: Upload desktop artifact
         uses: actions/upload-artifact@v4
@@ -180,20 +201,6 @@ jobs:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ steps.artifact.outputs.name }}
           retention-days: 30
-
-      - name: Generate desktop metadata
-        run: |
-          cat > desktop-meta.json << EOF
-          {
-            "version": "${{ steps.version.outputs.version }}",
-            "filename": "${{ steps.artifact.outputs.name }}",
-            "extract_size": $RAW_SIZE,
-            "extract_sha256": "$RAW_SHA256",
-            "xz_size": $COMP_SIZE,
-            "xz_sha256": "$COMP_SHA256"
-          }
-          EOF
-          cat desktop-meta.json
 
       - name: Upload desktop metadata
         uses: actions/upload-artifact@v4
