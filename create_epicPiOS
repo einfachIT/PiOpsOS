@@ -212,12 +212,14 @@ mount "/dev/mapper/loop${BLANK_LOOP}p2" "$BOOT_B_MOUNT"
 mount "/dev/mapper/loop${BLANK_LOOP}p3" "$ROOTFS_MOUNT"
 mount "/dev/mapper/loop${BLANK_LOOP}p4" "$OVERLAY_MOUNT"
 
-# ---- Create mount point for boot B on rootfs ----
-mkdir -p "${ROOTFS_MOUNT}/boot/b"
-
 # ---- Force MODULES=most for initramfs so kernel upgrades succeed over overlayroot ----
 mkdir -p "${ROOTFS_MOUNT}/etc/initramfs-tools/conf.d"
 echo "MODULES=most" > "${ROOTFS_MOUNT}/etc/initramfs-tools/conf.d/zz-modules-most.conf"
+
+# ---- Enable passwordless sudo for the sudo group ----
+mkdir -p "${ROOTFS_MOUNT}/etc/sudoers.d"
+echo "%sudo ALL=(ALL:ALL) NOPASSWD: ALL" > "${ROOTFS_MOUNT}/etc/sudoers.d/010_sudo-nopasswd"
+chmod 0440 "${ROOTFS_MOUNT}/etc/sudoers.d/010_sudo-nopasswd"
 
 # ---- Copy boot files from main image (p1) into formatted partitions ----
 # Boot files (kernel, config.txt, cmdline.txt, start.elf) are identical in the source image.
@@ -276,8 +278,9 @@ boot_partition=1
 AUTOFW
 
 # ---- cmdline.txt — both point root to p3 (base rootfs) ----
-# p1 (boot_a) → no overlay (rollback mode)
+# p1 (boot_a) → no overlay (rollback / reset mode)
 sed -i -r "s|root=PARTUUID=[^ ]+|root=PARTUUID=${ROOTFS_PARTUUID}|g" "${BOOT_A_MOUNT}/cmdline.txt"
+sed -i 's|$| systemd.run="/bin/sh /boot/firmware/reset-overlay.sh" systemd.run_success_action=none systemd.run_failure_action=none systemd.wants=kernel-command-line.service|' "${BOOT_A_MOUNT}/cmdline.txt"
 # p2 (boot_b) → with overlay (normal mode)
 sed -i -r "s|root=PARTUUID=[^ ]+|root=PARTUUID=${ROOTFS_PARTUUID}|g" "${BOOT_B_MOUNT}/cmdline.txt"
 sed -i -r "s| rootwait| rootwait overlayroot=device:dev=/dev/disk/by-partuuid/${OVERLAY_PARTUUID},fstype=ext4,mkfs=0 systemd.mask=systemd-remount-fs.service|g" "${BOOT_B_MOUNT}/cmdline.txt"
@@ -301,68 +304,8 @@ Description=Defer SSH until overlayroot is active on boot_b
 ConditionPathIsMountPoint=/media/root-ro
 EOF
 
-# ---- Cloud-init vendor-data: install overlayroot, configure boot_b, and set up tryboot reset ----
-cat > "${BOOT_A_MOUNT}/vendor-data" <<'EOF'
-Content-Type: multipart/mixed; boundary="==PIOPS_BOUNDARY=="
-MIME-Version: 1.0
-
---==PIOPS_BOUNDARY==
-Content-Type: text/cloud-config; charset="us-ascii"
-
-#cloud-config
-# Reboots into boot_b ONLY after scripts-vendor AND user-data's runcmd finish
-power_state:
-  delay: now
-  mode: reboot
-  message: "PiOpsOS first-boot provisioning complete; switching to boot_b"
-  timeout: 30
-  condition: test -f /run/vendor-switch-slot-b
-
---==PIOPS_BOUNDARY==
-Content-Type: text/x-shellscript; charset="us-ascii"
-
-#!/bin/bash
-set -euxo pipefail
-
-# Guard: do nothing if already booted into an active overlayroot
-if findmnt -n -o FSTYPE / | grep -qx "overlay"; then
-  exit 0
-fi
-
-# 1. Resolve live partition devices by udev label (immune to stale /etc/blkid.tab cache)
-DEV_BOOT_B=$(readlink -f /dev/disk/by-label/boot_b)
-DEV_OVERLAY=$(readlink -f /dev/disk/by-label/overlay)
-
-BOOT_B_PARTUUID=$(lsblk -no PARTUUID "$DEV_BOOT_B")
-OVERLAY_PARTUUID=$(lsblk -no PARTUUID "$DEV_OVERLAY")
-
-# 2. Install overlayroot and cloud-guest-utils (growpart), ignoring pre-NTP clock skew
-echo "Installing overlayroot:"
-DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 -o Acquire::Check-Date=false update
-DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y overlayroot cloud-guest-utils
-
-
-# 3. Mount boot_b temporarily, copy initramfs, and unmount cleanly
-mkdir -p /mnt/boot_b
-mount -t vfat -o rw "$DEV_BOOT_B" /mnt/boot_b
-
-echo "cp results:"
-find /boot/firmware -maxdepth 1 -name 'initramfs*' -type f -exec cp -v {} /mnt/boot_b/ \;
-
-umount /mnt/boot_b
-rmdir /mnt/boot_b
-
-# 4. Expand Partition 4 (overlay) to fill the remainder of the drive
-DISK_DEV="/dev/$(lsblk -no PKNAME "$DEV_OVERLAY")"
-PART_NUM=$(cat "/sys/class/block/$(basename "$DEV_OVERLAY")/partition")
-
-rc=0
-growpart "$DISK_DEV" "$PART_NUM" || rc=$?
-[ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]
-udevadm settle --timeout=10
-
-# 5. Write unified reset-overlay.sh on boot_a (kept out of shared rootfs)
-cat > /boot/firmware/reset-overlay.sh <<RESET
+# ---- Write unified reset-overlay.sh on boot_a (PARTUUIDs baked in at build time) ----
+cat > "${BOOT_A_MOUNT}/reset-overlay.sh" <<EOF
 #!/bin/sh
 set -eux
 
@@ -397,12 +340,64 @@ DROPIN
     systemctl --no-block reboot
   fi
 fi
-RESET
+EOF
 
-# 6. Wire reset-overlay.sh into boot_a/cmdline.txt and configure autoboot.txt
-if ! grep -q "systemd.run=" /boot/firmware/cmdline.txt; then
-  sed -i 's|$| systemd.run="/bin/sh /boot/firmware/reset-overlay.sh" systemd.run_success_action=none systemd.run_failure_action=none systemd.wants=kernel-command-line.service|' /boot/firmware/cmdline.txt
+# ---- Cloud-init vendor-data: install overlayroot, configure boot_b, and set up tryboot reset ----
+cat > "${BOOT_A_MOUNT}/vendor-data" <<'EOF'
+Content-Type: multipart/mixed; boundary="==PIOPS_BOUNDARY=="
+MIME-Version: 1.0
+
+--==PIOPS_BOUNDARY==
+Content-Type: text/cloud-config; charset="us-ascii"
+
+#cloud-config
+# Reboots into boot_b ONLY after scripts-vendor AND user-data's runcmd finish
+power_state:
+  delay: now
+  mode: reboot
+  message: "PiOpsOS first-boot provisioning complete; switching to boot_b"
+  timeout: 30
+  condition: test -f /run/vendor-switch-slot-b
+
+--==PIOPS_BOUNDARY==
+Content-Type: text/x-shellscript; charset="us-ascii"
+
+#!/bin/bash
+set -euxo pipefail
+
+# Guard: do nothing if already booted into an active overlayroot
+if findmnt -n -o FSTYPE / | grep -qx "overlay"; then
+  exit 0
 fi
+
+# Install overlayroot and cloud-guest-utils (growpart), ignoring pre-NTP clock skew
+echo "Installing overlayroot:"
+DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 -o Acquire::Check-Date=false update
+DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y overlayroot cloud-guest-utils
+
+
+# Mount boot_b temporarily, copy initramfs, and unmount cleanly
+mkdir -p /mnt/boot_b
+mount -t vfat -o rw /dev/disk/by-label/boot_b /mnt/boot_b
+
+echo "cp results:"
+find /boot/firmware -maxdepth 1 -name 'initramfs*' -type f -exec cp -v {} /mnt/boot_b/ \;
+
+umount /mnt/boot_b
+rmdir /mnt/boot_b
+
+# Expand Partition 4 (overlay) to fill the remainder of the drive
+DEV_OVERLAY=$(readlink -f /dev/disk/by-label/overlay)
+DISK_DEV="/dev/$(lsblk -no PKNAME "$DEV_OVERLAY")"
+PART_NUM=$(cat "/sys/class/block/$(basename "$DEV_OVERLAY")/partition")
+
+rc=0
+growpart "$DISK_DEV" "$PART_NUM" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]
+udevadm settle --timeout=10
+
+# 4. Initialize Partition 4 overlay & configure autoboot.txt for slot B
+/bin/sh /boot/firmware/reset-overlay.sh --init
 
 cat > /boot/firmware/autoboot.txt <<'AUTOBOOT'
 [all]
@@ -413,8 +408,6 @@ boot_partition=2
 boot_partition=1
 AUTOBOOT
 
-# 7. Run initial Partition 4 format & overlay fstab update (IS_TRYBOOT=0, so cloud-init handles reboot)
-/bin/sh /boot/firmware/reset-overlay.sh --init
 sync
 
 # Uncomment for production auto-reboot into boot_b after first-boot provisioning completes:
@@ -426,6 +419,7 @@ echo "Vendor-data written to ${BOOT_A_MOUNT}/vendor-data"
 
 # ---- Copy helper scripts to boot B partition ----
 cp boot_to_recovery          "${BOOT_B_MOUNT}/"
+cp boot_to_recovery          "${BOOT_A_MOUNT}/"
 
 
 # ---- Cleanup mounts ----
