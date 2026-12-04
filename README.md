@@ -10,13 +10,12 @@ An always-resettable Operating System based on Raspberry Pi OS (Trixie). Inspire
 
 **3. Paste this URL:**
 ```
-https://github.com/einfachIT/PiOpsOS/releases/latest/download/os_list.json
+https://einfachIT.github.io/PiOpsOS/docs/os_list.json
 ```
-This is a **permanent link** that always points to the latest PiOpsOS release. It will be available for use on your Raspberry Pi devices via the Pi Imager.
+This is a **permanent link** to the os_list.json hosted on GitHub Pages. It always points to the latest PiOpsOS release. It will be available for use on your Raspberry Pi devices via the Pi Imager.
 
 **4. Select your PiOpsOS flavor:**
 - **Server** — Headless, cloud-init ready, factory reset capable
-- **Desktop** — Same as Server + desktop environment (GUI)
 
 **5. Write to your SD card** and boot!
 
@@ -64,8 +63,6 @@ Build locally on your workstation:
 cd epicPiOS
 # Server image
 ./epic-server-answers | ./create_epicPiOS
-# Desktop image
-./epic-desktop-answers | ./create_epicPiOS
 ```
 
 The resulting image is stored in `./tmp/`.
@@ -80,5 +77,3 @@ docker run -t \
   ubuntu:focal \
   /bin/bash -c 'cd epicPiOS; ./epic-server-answers | ./create_epicPiOS'
 ```
-
-# Runner check commit
