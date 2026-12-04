@@ -23,12 +23,9 @@ on:
         type: boolean
         default: false
 
-concurrency:
-  group: "pages-${{ github.run_id }}"
-  cancel-in-progress: false
-
 # ============================================================
 # Job 1: Build Server Image
+# Runs on: push, release, workflow_dispatch(run_server=true)
 # ============================================================
 jobs:
   build-server:
@@ -36,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     if: >-
+      github.event_name == 'push' ||
       github.event_name == 'release' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.run_server == 'true')
     steps:
@@ -102,14 +100,14 @@ jobs:
           echo "Server metadata:"
           cat server-meta.json
 
-      - name: Upload server artifact
+      - name: Upload server artifact to Actions
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ steps.artifact.outputs.name }}
           retention-days: 30
 
-      - name: Attach to release
+      - name: Attach to release (only on release)
         if: github.event_name == 'release'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,7 +115,7 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" \
             "${{ steps.artifact.outputs.name }}"
 
-      - name: Upload server metadata
+      - name: Upload server metadata for deploy
         uses: actions/upload-artifact@v4
         with:
           name: server-meta.json
@@ -126,14 +124,18 @@ jobs:
 
 # ============================================================
 # Job 2: Build Desktop Image (manual only)
-# Depends on build-server
+# Runs ONLY on workflow_dispatch with run_desktop=true
+# Depends on build-server (needs server-meta.json artifact)
 # ============================================================
   build-desktop:
     name: Build Desktop Image
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs: build-server
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_desktop == 'true' && github.event.inputs.run_server == 'true'
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.run_desktop == 'true' &&
+      github.event.inputs.run_server == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -198,14 +200,14 @@ jobs:
           echo "Desktop metadata:"
           cat desktop-meta.json
 
-      - name: Upload desktop artifact
+      - name: Upload desktop artifact to Actions
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ steps.artifact.outputs.name }}
           retention-days: 30
 
-      - name: Upload desktop metadata
+      - name: Upload desktop metadata for deploy
         uses: actions/upload-artifact@v4
         with:
           name: desktop-meta.json
@@ -213,24 +215,24 @@ jobs:
           retention-days: 30
 
 # ============================================================
-# Job 3: Deploy to GitHub Pages (native actions/deploy-pages)
+# Job 3: Deploy to GitHub Pages (gh-pages branch)
+# Runs on: release OR workflow_dispatch(run_desktop=true)
+# Only when server-meta.json is available
 # ============================================================
-  deploy-pages:
-    name: Deploy to GitHub Pages
+  deploy-gh-pages:
+    name: Deploy to GitHub Pages (gh-pages)
     needs: build-server
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_desktop == 'true')
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     permissions:
-      contents: read
-      pages: write
-      id-token: write
+      contents: write
     steps:
-      - name: Checkout
+      - name: Checkout gh-pages branch
         uses: actions/checkout@v4
         with:
+          ref: gh-pages
           fetch-depth: 0
 
       - name: Download server metadata
@@ -255,7 +257,7 @@ jobs:
           if [ -f desktop-meta.json ]; then
             cat desktop-meta.json
           else
-            echo "(not found)"
+            echo "(not found - server only deploy)"
           fi
 
       - name: Generate os_list.json
@@ -316,23 +318,22 @@ jobs:
       - name: Display os_list.json
         run: cat os_list.json
 
-      - name: Copy pages files to docs/
+      - name: Update docs/ files
         run: |
-          mkdir -p docs
-          cp index.html docs/
-          cp _headers docs/ 2>/dev/null || true
-          cp os_list.json docs/
-          echo "docs/ contents:"
+          cp os_list.json docs/os_list.json
+          echo "docs/ contents after update:"
           ls -la docs/
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: 'docs'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Git commit and push to gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "deploy: update gh-pages $(date +%Y-%m-%dT%H:%M:%S)"
+            git push
+          fi
