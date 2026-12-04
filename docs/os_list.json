@@ -1,16 +1,16 @@
 {
   "os_list": [
     {
-      "name": "Raspberry Pi DevOPS OS",
+      "name": "RasPiratesOS",
       "description": "Custom Trixie image with cloud-init support and factory reset capability",
       "flavor": "server",
       "icon": "https://einfachIT.github.io/PiOpsOS/icons/raspirates.png",
-      "homepage": "https://einfachIT.github.io/PiOpsOS/",
-      "release_date": "2026-12-04T19:49:47Z",
+      "release_date": "2026-12-04T20:52:46Z",
       "extract_size": 4120903680,
-      "image_download_size": 658072456,
-      "image_download_sha256": "9c25ef6818d4a99e81acd9ae241b222f109cacb91ed86167482cb0c9904c76e0",
-      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.5.4/epicPiOS-server-v7.5.4.img.xz",
+      "image_download_size": 658072464,
+      "image_download_sha256": "e2c18197abe19203f3552e04a9edf5a509447df1f326faad3e3c9ebdd3c114ff",
+      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.5.6/epicPiOS-server-v7.5.6.img.xz",
+      "website": "https://einfachIT.github.io/PiOpsOS/",
       "devices": [
         "pi5-64bit",
         "pi4-64bit",
