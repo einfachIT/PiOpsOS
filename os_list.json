@@ -1,0 +1,22 @@
+{
+  "os_list": [
+    {
+      "name": "Raspberry Pi DevOPS OS",
+      "description": "Custom Trixie image with cloud-init support and factory reset capability",
+      "flavor": "server",
+      "icon": "https://raspberrypi.org",
+      "release_date": "",
+      "extract_size": 4087349248,
+      "image_download_size": 645239932,
+      "image_download_sha256": "f1263540121cfeae35766ba83e3c5b50bf3bbb681356e00e35767b989d1bef48",
+      "url": "https://github.com/einfachIT/PiOpsOS/releases/download/v7.5.2rc5/epicPiOS-server-v7.5.2rc5.img.xz",
+      "devices": [
+        "pi5-64bit",
+        "pi4-64bit",
+        "pi3-64bit",
+        "pi02w-64bit"
+      ],
+      "init_format": "cloudinit-rpi"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+/tmp
+*.img
+*.zip
+*.bak
+*.swp
+*.tar
+*.xz
+.DS_Store
+*.icloud
