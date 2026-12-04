@@ -24,22 +24,68 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.ref || 'main' }}
+          ref: ${{ github.ref }}
 
-      - name: Generate os-list.json
+      - name: Generate os-list.json for ${{ github.ref }}
+        env:
+          VERSION: ${{ github.event.inputs.version || 'v7.5.1' }}
         run: |
           python3 << 'PYEOF'
-          import json, os
+          import json, os, urllib.request
 
           repo = os.environ.get("GITHUB_REPOSITORY", "")
-          ref = os.environ.get("INPUT_REF", os.environ.get("GITHUB_REF_NAME", "main"))
           run_id = os.environ.get("GITHUB_RUN_ID", "")
+          tag = os.environ.get("VERSION", "main")
 
-          # For a manual dispatch without a release, link to the run page
-          url_base = f"https://github.com/{repo}/actions/runs/{run_id}"
+          # Fetch release assets to build real os_list.json
+          url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+          try:
+              req = urllib.request.Request(url, headers={"Accept": "application/vnd.github.v3+json"})
+              with urllib.request.urlopen(req) as resp:
+                  release = json.loads(resp.read())
+                  published_at = release.get("published_at", "")
+                  assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
+          except Exception as e:
+              print(f"Failed to fetch release: {e}")
+              published_at = ""
+              assets = {}
 
-          os_list = [
-              {
+          def make_entry(name, desc, flavor, size, sha):
+              return {
+                  "name": name,
+                  "description": desc,
+                  "flavor": flavor,
+                  "icon": "https://raspberrypi.org",
+                  "release_date": published_at,
+                  "extract_size": size,
+                  "image_download_size": size,
+                  "image_download_sha256": sha,
+                  "url": assets.get(name, f"https://github.com/{repo}/releases/download/{tag}/{name}"),
+                  "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+                  "init_format": "cloudinit-rpi"
+              }
+
+          os_list = []
+          server_xz = assets.get("epicPiOS-server-" + tag + ".img.xz")
+          desktop_xz = assets.get("epicPiOS-desktop-" + tag + ".img.xz")
+
+          if server_xz:
+              os_list.append(make_entry(
+                  "epicPiOS-server-" + tag + ".img.xz",
+                  "Custom Trixie image with cloud-init support and factory reset capability",
+                  "server", 4087349248, "ebca4a09ab4e1e119c60c2bdfe1edfd7f46a48e881edca80aa46fe09e6d5471b"
+              ))
+          if desktop_xz:
+              os_list.append(make_entry(
+                  "epicPiOS-desktop-" + tag + ".img.xz",
+                  "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
+                  "desktop", 7753170944, "5f1337df8f8e0264bbd0334a64c46bb1eca36b8e2280d322538d2c30b4bdb9ae"
+              ))
+
+          if not os_list:
+              # Fallback: generate minimal entry pointing to run
+              url_base = f"https://github.com/{repo}/actions/runs/{run_id}"
+              os_list.append({
                   "name": "Raspberry Pi DevOPS OS",
                   "description": "Custom Trixie image with cloud-init support and factory reset capability",
                   "flavor": "server",
@@ -51,14 +97,13 @@ jobs:
                   "url": url_base,
                   "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
                   "init_format": "cloudinit-rpi"
-              }
-          ]
+              })
 
           with open("os_list.json", "w") as f:
               json.dump({"os_list": os_list}, f, indent=2)
               f.write("\n")
 
-          print(f"Generated os_list.json for ref: {ref}")
+          print(f"Generated os_list.json with {len(os_list)} entries for tag {tag}")
           PYEOF
 
       - name: Prepare docs for GitHub Pages
