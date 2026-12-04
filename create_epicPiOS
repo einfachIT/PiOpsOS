@@ -280,7 +280,6 @@ AUTOFW
 # ---- cmdline.txt — both point root to p3 (base rootfs) ----
 # p1 (boot_a) → no overlay (rollback / reset mode)
 sed -i -r "s|root=PARTUUID=[^ ]+|root=PARTUUID=${ROOTFS_PARTUUID}|g" "${BOOT_A_MOUNT}/cmdline.txt"
-sed -i 's|$| systemd.run="/bin/sh /boot/firmware/reset-overlay.sh" systemd.run_success_action=none systemd.run_failure_action=none systemd.wants=kernel-command-line.service|' "${BOOT_A_MOUNT}/cmdline.txt"
 # p2 (boot_b) → with overlay (normal mode)
 sed -i -r "s|root=PARTUUID=[^ ]+|root=PARTUUID=${ROOTFS_PARTUUID}|g" "${BOOT_B_MOUNT}/cmdline.txt"
 sed -i -r "s| rootwait| rootwait overlayroot=device:dev=/dev/disk/by-partuuid/${OVERLAY_PARTUUID},fstype=ext4,mkfs=0 systemd.mask=systemd-remount-fs.service|g" "${BOOT_B_MOUNT}/cmdline.txt"
