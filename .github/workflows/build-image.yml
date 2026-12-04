@@ -87,7 +87,7 @@ jobs:
           # Generate metadata JSON
           jq -n \
             --arg ver "${{ steps.version.outputs.version }}" \
-            --arg fn "${{ steps.artifact.outputs.name }}" \
+            --arg fn "$XZ_NAME" \
             --argjson es "$RAW_SIZE" \
             --arg esh "$RAW_SHA256" \
             --argjson cs "$COMP_SIZE" \
@@ -183,7 +183,7 @@ jobs:
           # Generate metadata JSON
           jq -n \
             --arg ver "${{ steps.version.outputs.version }}" \
-            --arg fn "${{ steps.artifact.outputs.name }}" \
+            --arg fn "$XZ_NAME" \
             --argjson es "$RAW_SIZE" \
             --arg esh "$RAW_SHA256" \
             --argjson cs "$COMP_SIZE" \
