@@ -12,18 +12,20 @@ on:
         required: false
         type: string
         default: ''
-      flavor:
-        description: 'Build flavor'
+      run_server:
+        description: 'Build server image'
         required: true
-        type: choice
-        default: 'server'
-        options:
-          - server
-          - desktop
+        type: boolean
+        default: true
+      run_desktop:
+        description: 'Build desktop image (requires run_server=true)'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: "pages-${{ github.run_id }}"
+  cancel-in-progress: false
 
 # ============================================================
 # Job 1: Build Server Image
@@ -33,6 +35,9 @@ jobs:
     name: Build Server Image
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_server == 'true')
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -128,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs: build-server
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.flavor == 'desktop'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_desktop == 'true' && github.event.inputs.run_server == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -208,20 +213,24 @@ jobs:
           retention-days: 30
 
 # ============================================================
-# Job 3: Deploy os_list.json to GitHub Pages
+# Job 3: Deploy to GitHub Pages (native actions/deploy-pages)
 # ============================================================
   deploy-pages:
     name: Deploy to GitHub Pages
-    needs: [build-server, build-desktop]
-    if: always() && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.event.inputs.flavor == 'desktop'))
+    needs: build-server
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     permissions:
-      contents: write
+      contents: read
+      pages: write
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - name: Download server metadata
@@ -254,19 +263,20 @@ jobs:
           python3 << 'PYEOF'
           import json
           import os
+          from datetime import datetime, timezone
 
           entries = []
 
           # Always include server
           with open("server-meta.json") as f:
               meta = json.load(f)
-          
+
           entries.append({
               "name": "Raspberry Pi DevOPS OS",
               "description": "Custom Trixie image with cloud-init support and factory reset capability",
               "flavor": "server",
               "icon": "https://raspberrypi.org",
-              "release_date": "",
+              "release_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "extract_size": meta["extract_size"],
               "image_download_size": meta["xz_size"],
               "image_download_sha256": meta["xz_sha256"],
@@ -280,13 +290,13 @@ jobs:
           if os.path.exists("desktop-meta.json"):
               with open("desktop-meta.json") as f:
                   meta = json.load(f)
-              
+
               entries.append({
                   "name": "Raspberry Pi DevOPS OS",
                   "description": "Custom Trixie image with cloud-init support, factory reset capability and desktop environment",
                   "flavor": "desktop",
                   "icon": "https://raspberrypi.org",
-                  "release_date": "",
+                  "release_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                   "extract_size": meta["extract_size"],
                   "image_download_size": meta["xz_size"],
                   "image_download_sha256": meta["xz_sha256"],
@@ -306,12 +316,23 @@ jobs:
       - name: Display os_list.json
         run: cat os_list.json
 
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
+      - name: Copy pages files to docs/
+        run: |
+          mkdir -p docs
+          cp index.html docs/
+          cp _headers docs/ 2>/dev/null || true
+          cp os_list.json docs/
+          echo "docs/ contents:"
+          ls -la docs/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          personal_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./
-          force_orphan: true
-          user_name: 'github-actions[bot]'
-          user_email: 'github-actions[bot]@users.noreply.github.com'
-          commit_message: 'docs: update os_list.json for GitHub Pages [skip ci]'
+          path: 'docs'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
