@@ -304,38 +304,27 @@ jobs:
         run: |
           gh release upload "${{ github.event.release.tag_name }}" \
             "os_list.json"
-      - name: Deploy to GitHub Pages
+      - name: Prepare docs for GitHub Pages
         if: github.event_name == 'release'
+        needs: build-os-list
         run: |
-          # Copy os_list.json to docs/ for GitHub Pages serving
           cp os_list.json docs/os_list.json
 
-          # Configure git
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          # Fetch and checkout main (for GitHub Pages which serves from main/docs/)
-          git fetch origin main
-          git checkout main
-
-          # Create _headers file for correct Content-Type (AFTER checkout to main)
           mkdir -p docs
           cat > docs/_headers << 'EOF'
           /os_list.json
             content-type: application/json
           EOF
 
-          # Stage changes
-          git add docs/os_list.json docs/_headers
-
-          # Commit if there are changes
-          git diff --cached --quiet || {
-            git commit -m "docs: update os_list.json for GitHub Pages [skip ci]"
-            git push origin main
-            echo "✅ Deployed to GitHub Pages"
-          } || echo "⏭️  No changes to deploy"
-
-          # Checkout original branch
-          git checkout -
-          echo "Returned to original branch"
+      - name: Deploy to GitHub Pages
+        if: github.event_name == 'release'
+        needs: build-os-list
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          personal_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs
+          force_orphan: true
+          user_name: 'github-actions[bot]'
+          user_email: 'github-actions[bot]@users.noreply.github.com'
+          commit_message: 'docs: update os_list.json for GitHub Pages [skip ci]'
 
