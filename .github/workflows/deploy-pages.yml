@@ -1,0 +1,82 @@
+name: Deploy GitHub Pages
+# Standalone deployment workflow — no build step.
+# Triggered manually to deploy os_list.json to GitHub Pages.
+# Useful for testing deployments without running the full 2h+ image build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref to deploy (branch, tag, or commit SHA). Defaults to main.'
+        required: false
+        type: string
+        default: 'main'
+
+concurrency:
+  group: ${{ github.workflow }}-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || 'main' }}
+
+      - name: Generate os-list.json
+        run: |
+          python3 << 'PYEOF'
+          import json, os
+
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          ref = os.environ.get("INPUT_REF", os.environ.get("GITHUB_REF_NAME", "main"))
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+
+          # For a manual dispatch without a release, link to the run page
+          url_base = f"https://github.com/{repo}/actions/runs/{run_id}"
+
+          os_list = [
+              {
+                  "name": "Raspberry Pi DevOPS OS",
+                  "description": "Custom Trixie image with cloud-init support and factory reset capability",
+                  "flavor": "server",
+                  "icon": "https://raspberrypi.org",
+                  "release_date": "",
+                  "extract_size": 0,
+                  "image_download_size": 0,
+                  "image_download_sha256": "",
+                  "url": url_base,
+                  "devices": ["pi5-64bit", "pi4-64bit", "pi3-64bit", "pi02w-64bit"],
+                  "init_format": "cloudinit-rpi"
+              }
+          ]
+
+          with open("os_list.json", "w") as f:
+              json.dump({"os_list": os_list}, f, indent=2)
+              f.write("\n")
+
+          print(f"Generated os_list.json for ref: {ref}")
+          PYEOF
+
+      - name: Prepare docs for GitHub Pages
+        run: |
+          mkdir -p docs
+          cp os_list.json docs/os_list.json
+
+          cat > docs/_headers << 'EOF'
+          /os_list.json
+            content-type: application/json
+          EOF
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          personal_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs
+          force_orphan: true
+          user_name: 'github-actions[bot]'
+          user_email: 'github-actions[bot]@users.noreply.github.com'
+          commit_message: 'docs: update os_list.json for GitHub Pages [skip ci]'
