@@ -314,17 +314,11 @@ jobs:
       - name: Display os_list.json
         run: cat os_list.json
 
-      - name: Copy pages files to docs/
+      - name: Update docs/ files
         run: |
-          mkdir -p docs
-          cp index.html docs/
-          cp _headers docs/ 2>/dev/null || true
-          cp os_list.json docs/
-          echo "docs/ contents:"
+          cp os_list.json docs/os_list.json
+          echo "docs/ contents after update:"
           ls -la docs/
-
-      - name: Add .nojekyll marker
-        run: touch docs/.nojekyll
 
       - name: Git commit and push to gh-pages
         env:
